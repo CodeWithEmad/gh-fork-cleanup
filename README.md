@@ -7,7 +7,7 @@
 ## Features
 
 - 🔍 Detects and warns about forks with open pull requests
-- 🔄 Shows commit comparison with parent repository
+- 🔄 Shows commit comparison with parent repository, highlighting commits that exist only in your fork
 - 📦 Identifies archived repositories
 - 📅 Shows last update time for each fork
 - ✨ Interactive yes/no prompts for each repository

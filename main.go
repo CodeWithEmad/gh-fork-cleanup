@@ -293,13 +293,17 @@ func printFork(ctx context.Context, fork Repo, prs []PullRequestInfo) {
 	}
 
 	// Show commit comparison information
-	if comparison, err := getCommitComparison(ctx, fork); err == nil {
-		if comparison.AheadBy > 0 || comparison.BehindBy > 0 {
-			color.New(color.FgBlue).Printf("   📊 Commits: %d ahead, %d behind\n",
-				comparison.AheadBy,
-				comparison.BehindBy,
-			)
-		}
+	comparison, err := getCommitComparison(ctx, fork)
+	switch {
+	case err != nil:
+		color.New(color.FgRed).Println("   ❓ Could not compare commits with the parent repository")
+	case comparison.AheadBy > 0:
+		color.New(color.FgRed, color.Bold).Printf("   ⚠️  Commits: %d ahead, %d behind. Commits ahead are not in the parent!\n",
+			comparison.AheadBy,
+			comparison.BehindBy,
+		)
+	case comparison.BehindBy > 0:
+		color.New(color.FgBlue).Printf("   📊 Commits: 0 ahead, %d behind\n", comparison.BehindBy)
 	}
 
 	// Show PR information upfront

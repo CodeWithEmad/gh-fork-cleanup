@@ -48,6 +48,8 @@ type fakeGitHub struct {
 	prPages   []string
 	forkPages []string
 
+	ahead map[string]int // compare head ("owner:branch") to commits ahead; -1 fails
+
 	deleted []string
 }
 
@@ -65,7 +67,12 @@ func (f *fakeGitHub) exec(t *testing.T) func(context.Context, ...string) (bytes.
 			stdout.WriteString(f.forkPages[forkPage])
 			forkPage++
 		case strings.Contains(all, "/compare/"):
-			stdout.WriteString(`{"ahead_by":0,"behind_by":0}`)
+			_, head, _ := strings.Cut(all, "...")
+			if f.ahead[head] < 0 {
+				err = errors.New("compare failed")
+				return
+			}
+			fmt.Fprintf(&stdout, `{"ahead_by":%d,"behind_by":0}`, f.ahead[head])
 		default:
 			err = errors.New("unexpected gh call: " + all)
 			t.Error(err)
@@ -193,5 +200,21 @@ func TestDeletionNamesRepository(t *testing.T) {
 	f := &fakeGitHub{prPages: []string{noPRs}, forkPages: []string{page("", fork("me/a", "ADMIN"))}}
 	if out := f.run(t, "y\n"); !strings.Contains(out, "Successfully deleted me/a.") {
 		t.Errorf("deletion message does not name the repository:\n%s", out)
+	}
+}
+
+func TestCommitsAheadAreHighlighted(t *testing.T) {
+	for ahead, want := range map[int]string{
+		2:  "⚠️  Commits: 2 ahead, 0 behind",
+		-1: "Could not compare commits",
+	} {
+		f := &fakeGitHub{
+			prPages:   []string{noPRs},
+			forkPages: []string{page("", fork("me/a", "ADMIN"))},
+			ahead:     map[string]int{"me:main": ahead},
+		}
+		if out := f.run(t, "n\n"); !strings.Contains(out, want) {
+			t.Errorf("ahead=%d: output does not contain %q:\n%s", ahead, want, out)
+		}
 	}
 }
