@@ -362,12 +362,12 @@ func confirmDelete(ctx context.Context, input *scanner, repo string, needsYes bo
 // deleteRepo deletes a repository. A failure is reported and does not stop the run.
 func deleteRepo(ctx context.Context, repo string) {
 	color.New(color.FgRed).Printf("🗑️  Deleting %s...\n", repo)
-	stdout, stderr, err := ghExec(ctx, "repo", "delete", repo, "--yes")
+	_, stderr, err := ghExec(ctx, "repo", "delete", repo, "--yes")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error deleting %s: %v %s\n", repo, err, stderr.String())
 		return
 	}
-	color.New(color.FgGreen).Printf("✅ Successfully deleted %s.\n", stdout.String())
+	color.New(color.FgGreen).Printf("✅ Successfully deleted %s.\n", repo)
 }
 
 // run executes the root command and handles context cancellation.

@@ -188,3 +188,10 @@ func TestOpenPRsBeyondFirstPageStillProtect(t *testing.T) {
 		t.Errorf("deleted %v, want nothing without a full yes", f.deleted)
 	}
 }
+
+func TestDeletionNamesRepository(t *testing.T) {
+	f := &fakeGitHub{prPages: []string{noPRs}, forkPages: []string{page("", fork("me/a", "ADMIN"))}}
+	if out := f.run(t, "y\n"); !strings.Contains(out, "Successfully deleted me/a.") {
+		t.Errorf("deletion message does not name the repository:\n%s", out)
+	}
+}
