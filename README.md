@@ -1,5 +1,10 @@
 # GitHub Fork Cleanup
 
+[![test](https://github.com/CodeWithEmad/gh-fork-cleanup/actions/workflows/test.yml/badge.svg)](https://github.com/CodeWithEmad/gh-fork-cleanup/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/CodeWithEmad/gh-fork-cleanup)](https://github.com/CodeWithEmad/gh-fork-cleanup/releases/latest)
+[![Go version](https://img.shields.io/github/go-mod/go-version/CodeWithEmad/gh-fork-cleanup)](go.mod)
+[![license](https://img.shields.io/github/license/CodeWithEmad/gh-fork-cleanup)](LICENSE)
+
 🧹 A GitHub CLI extension that helps you clean up your forked repositories through an interactive interface.
 
 ![demo](https://github.com/user-attachments/assets/baed39c4-ee95-4b23-961d-520b233247fc)
