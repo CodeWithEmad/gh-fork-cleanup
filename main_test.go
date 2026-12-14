@@ -649,3 +649,32 @@ func TestBrowserOutputIsHidden(t *testing.T) {
 		})
 	}
 }
+
+func TestSpinner(t *testing.T) {
+	for _, terminal := range []bool{true, false} {
+		out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		realStdout, realIsTerminal := os.Stdout, isTerminal
+		os.Stdout, isTerminal = out, func() bool { return terminal }
+		stop := startSpinner(context.Background(), "Fetching forks")
+		stop()
+		stop() // calling it twice is safe
+		os.Stdout, isTerminal = realStdout, realIsTerminal
+
+		got, err := os.ReadFile(out.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if terminal {
+			// The line is drawn at once, then blanked so nothing is left behind
+			line := "⠋ Fetching forks..."
+			want = "\r" + line + "\r" + strings.Repeat(" ", len([]rune(line))) + "\r"
+		}
+		if string(got) != want {
+			t.Errorf("terminal=%t: printed %q, want %q", terminal, got, want)
+		}
+	}
+}

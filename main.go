@@ -19,6 +19,7 @@ import (
 	cliBrowser "github.com/cli/browser"
 	"github.com/cli/go-gh/v2"
 	"github.com/cli/go-gh/v2/pkg/browser"
+	"github.com/cli/go-gh/v2/pkg/term"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
@@ -46,25 +47,35 @@ func ghJSON(ctx context.Context, v any, args ...string) error {
 	return nil
 }
 
-// startSpinner animates a spinner until the returned function is called.
-// It is safe to call that function more than once.
-func startSpinner(ctx context.Context) (stop func()) {
+// isTerminal reports whether output goes to a terminal. Tests replace it.
+var isTerminal = func() bool { return term.FromEnv().IsTerminalOutput() }
+
+// startSpinner shows label with an animation until the returned function is
+// called, which then erases the line. It is safe to call that function more than
+// once. Nothing is shown when the output is not a terminal.
+func startSpinner(ctx context.Context, label string) (stop func()) {
+	if !isTerminal() {
+		return func() {}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	stopped := make(chan struct{})
+	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	draw := func(i int) { fmt.Printf("\r%s %s...", frames[i%len(frames)], label) }
+	draw(0)
 
 	go func() {
 		defer close(stopped)
-		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 
-		for i := 0; ; i++ {
+		for i := 1; ; i++ {
 			select {
 			case <-ctx.Done():
-				fmt.Print("\r") // Clear the spinner
+				// Blank the frame, the space, the label and the dots
+				fmt.Printf("\r%s\r", strings.Repeat(" ", len([]rune(label))+5))
 				return
 			case <-ticker.C:
-				fmt.Printf("\r%s Fetching forks", frames[i%len(frames)])
+				draw(i)
 			}
 		}
 	}()
@@ -73,6 +84,12 @@ func startSpinner(ctx context.Context) (stop func()) {
 		cancel()
 		<-stopped
 	}
+}
+
+// withSpinner runs fetch while showing a spinner.
+func withSpinner[T any](ctx context.Context, label string, fetch func(context.Context) (T, error)) (T, error) {
+	defer startSpinner(ctx, label)()
+	return fetch(ctx)
 }
 
 // viewerNodes runs a paginated query on the given connection of the viewer and
@@ -376,21 +393,14 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	stopSpinner := startSpinner(ctx)
-	defer stopSpinner()
-
-	color.New(color.FgBlue).Println("Fetching your pull requests...")
-	reposWithPRs, err := getPullRequests(ctx)
+	reposWithPRs, err := withSpinner(ctx, "Fetching your pull requests", getPullRequests)
 	if err != nil {
 		return err
 	}
-
-	// Fetch all forks using GraphQL
-	forks, err := getForks(ctx)
+	forks, err := withSpinner(ctx, "Fetching your forks", getForks)
 	if err != nil {
 		return err
 	}
-	stopSpinner()
 
 	if len(forks) == 0 {
 		fmt.Println("No forked repositories found.")
