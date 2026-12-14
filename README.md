@@ -9,6 +9,13 @@
 
 🧹 A GitHub CLI extension that helps you clean up your forked repositories through an interactive interface.
 
+> [!WARNING]
+> **This tool permanently deletes repositories. Use it at your own risk.**
+> Deleted forks usually cannot be restored. The built-in checks can miss things: they look at pull
+> requests you opened and commits on branches, not at tags, releases, wikis, issues or settings.
+> Review every fork before you delete it. You are solely responsible for what you delete. The authors
+> are not liable for any lost data or damage, see the [License](LICENSE).
+
 ![demo](https://github.com/user-attachments/assets/baed39c4-ee95-4b23-961d-520b233247fc)
 
 ## Features
@@ -19,7 +26,7 @@
 - 📦 Identifies archived repositories
 - 📅 Shows last update time for each fork
 - ✨ Interactive yes/no prompts for each repository
-- 🔒 Safe deletion process using GitHub CLI
+- 🔒 Asks for confirmation before deleting, using GitHub CLI
 - 🌐 Open fork URLs directly in your browser
 
 ## Installation
@@ -89,4 +96,5 @@ Contributions are welcome! Feel free to open issues or submit pull requests.
 
 ## License
 
-MIT License - feel free to use and modify this code for your own projects.
+MIT License - feel free to use and modify this code for your own projects. The software is provided
+"as is", without warranty of any kind and without liability, as set out in [LICENSE](LICENSE).

@@ -397,6 +397,8 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 		slices.Reverse(forks)
 	}
 
+	color.New(color.FgYellow).Println("⚠️  Deletion is permanent and checks can miss things. Use at your own risk.")
+
 	input := newScanner(cmd.InOrStdin())
 	var safeToDelete []string // collected with --force, deleted after confirmation
 	for _, fork := range forks {
