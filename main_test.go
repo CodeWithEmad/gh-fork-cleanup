@@ -164,7 +164,7 @@ func TestOpenInBrowserAsksAgain(t *testing.T) {
 	var opened []string
 	real := openURL
 	t.Cleanup(func() { openURL = real })
-	openURL = func(_ context.Context, url string) error {
+	openURL = func(url string) error {
 		opened = append(opened, url)
 		return nil
 	}

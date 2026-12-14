@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/cli/go-gh/v2"
+	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
@@ -20,9 +20,7 @@ import (
 // ghExec runs the gh CLI and openURL opens a web page. Tests replace them with fakes.
 var (
 	ghExec  = gh.ExecContext
-	openURL = func(ctx context.Context, url string) error {
-		return exec.CommandContext(ctx, "xdg-open", url).Run()
-	}
+	openURL = browser.New("", os.Stdout, os.Stderr).Browse
 )
 
 // ghJSON runs gh and decodes its JSON output into v.
@@ -335,7 +333,7 @@ func confirmDelete(ctx context.Context, input *scanner, repo string, needsYes bo
 	}
 
 	if answer == "o" {
-		if err := openURL(ctx, "https://github.com/"+repo); err != nil {
+		if err := openURL("https://github.com/" + repo); err != nil {
 			// this is a non-fatal error, just print a message
 			// no need to stop the program
 			fmt.Fprintf(os.Stderr, "Error opening URL: %v\n", err)
