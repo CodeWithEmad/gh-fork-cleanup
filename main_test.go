@@ -112,3 +112,12 @@ func TestAllPagesAreOffered(t *testing.T) {
 		t.Errorf("deleted %v, want %v", got, want)
 	}
 }
+
+// Issue #26: GitHub also lists forks where the viewer is only a collaborator.
+func TestForksWithoutAdminAreNotOffered(t *testing.T) {
+	pages := []string{page("", fork("friend/a", "WRITE"), fork("me/b", "ADMIN"), fork("org/c", "ADMIN"))}
+	got := cleanup(t, noPRs, pages, "", "force")
+	if want := []string{"me/b", "org/c"}; !slices.Equal(got, want) {
+		t.Errorf("deleted %v, want %v", got, want)
+	}
+}

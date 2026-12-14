@@ -106,6 +106,7 @@ func getForks(ctx context.Context) ([]Repo, error) {
 						nameWithOwner
 						updatedAt
 						isArchived
+						viewerPermission
 						owner {
 							login
 							id
@@ -171,8 +172,13 @@ func getForks(ctx context.Context) ([]Repo, error) {
 			return nil, fmt.Errorf("error parsing GraphQL response: %v", err)
 		}
 
-		// Append the forks from this page
-		forks = append(forks, resp.Data.Viewer.Repositories.Nodes...)
+		// Append the forks from this page. GitHub also lists repositories where
+		// the viewer is only a collaborator; those are not theirs to delete.
+		for _, repo := range resp.Data.Viewer.Repositories.Nodes {
+			if repo.ViewerPermission == "ADMIN" {
+				forks = append(forks, repo)
+			}
+		}
 
 		// Update pagination info
 		hasNextPage = resp.Data.Viewer.Repositories.PageInfo.HasNextPage

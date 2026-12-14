@@ -6,11 +6,12 @@ type Owner struct {
 }
 
 type Repo struct {
-	Owner         Owner  `json:"owner"`
-	NameWithOwner string `json:"nameWithOwner"`
-	IsArchived    bool   `json:"isArchived"`
-	UpdatedAt     string `json:"updatedAt"`
-	Parent        struct {
+	Owner            Owner  `json:"owner"`
+	NameWithOwner    string `json:"nameWithOwner"`
+	ViewerPermission string `json:"viewerPermission"`
+	IsArchived       bool   `json:"isArchived"`
+	UpdatedAt        string `json:"updatedAt"`
+	Parent           struct {
 		NameWithOwner    string `json:"nameWithOwner"`
 		DefaultBranchRef struct {
 			Name   string `json:"name"`
