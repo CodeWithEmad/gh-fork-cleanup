@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
 
@@ -19,40 +22,48 @@ func fork(name, permission string) string {
 		"defaultBranchRef":{"name":"main"}}`
 }
 
-func page(next string, forks ...string) string {
-	hasNext := "false"
-	if next != "" {
-		hasNext = "true"
-	}
-	return `{"data":{"viewer":{"repositories":{"nodes":[` + strings.Join(forks, ",") +
-		`],"pageInfo":{"hasNextPage":` + hasNext + `,"endCursor":"` + next + `"}}}}}`
+// connection is one page of a GraphQL connection of the viewer. An empty next
+// cursor marks the last page.
+func connection(field, next string, nodes ...string) string {
+	return fmt.Sprintf(`{"data":{"viewer":{%q:{"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":%q}}}}}`,
+		field, strings.Join(nodes, ","), next != "", next)
 }
 
-const noPRs = `{"data":{"viewer":{"pullRequests":{"nodes":[]}}}}`
+func page(next string, forks ...string) string {
+	return connection("repositories", next, forks...)
+}
+
+func prPage(next string, prs ...string) string {
+	return connection("pullRequests", next, prs...)
+}
 
 func openPR(repo string) string {
-	return `{"data":{"viewer":{"pullRequests":{"nodes":[{"headRepository":{"nameWithOwner":"` + repo + `"},"number":1}]}}}}`
+	return `{"headRepository":{"nameWithOwner":"` + repo + `"},"number":1}`
 }
 
-// cleanup drives cleanupForks against a fake gh and returns the repositories it deleted.
-// The fake never reaches GitHub.
-func cleanup(t *testing.T, prs string, pages []string, input string, flags ...string) []string {
-	t.Helper()
-	var deleted []string
-	next := 0
+var noPRs = prPage("")
 
-	real := ghExec
-	t.Cleanup(func() { ghExec = real })
-	ghExec = func(_ context.Context, args ...string) (stdout, stderr bytes.Buffer, err error) {
+// fakeGitHub answers the gh calls made by cleanupForks. It never reaches GitHub.
+type fakeGitHub struct {
+	prPages   []string
+	forkPages []string
+
+	deleted []string
+}
+
+func (f *fakeGitHub) exec(t *testing.T) func(context.Context, ...string) (bytes.Buffer, bytes.Buffer, error) {
+	prPage, forkPage := 0, 0
+	return func(_ context.Context, args ...string) (stdout, stderr bytes.Buffer, err error) {
 		all := strings.Join(args, " ")
 		switch {
 		case args[0] == "repo" && args[1] == "delete":
-			deleted = append(deleted, args[2])
-		case strings.Contains(all, "pullRequests"):
-			stdout.WriteString(prs)
+			f.deleted = append(f.deleted, args[2])
+		case strings.Contains(all, "pullRequests("):
+			stdout.WriteString(f.prPages[prPage])
+			prPage++
 		case strings.Contains(all, "repositories("):
-			stdout.WriteString(pages[next])
-			next++
+			stdout.WriteString(f.forkPages[forkPage])
+			forkPage++
 		case strings.Contains(all, "/compare/"):
 			stdout.WriteString(`{"ahead_by":0,"behind_by":0}`)
 		default:
@@ -61,12 +72,26 @@ func cleanup(t *testing.T, prs string, pages []string, input string, flags ...st
 		}
 		return
 	}
+}
+
+// run runs the command against the fake and returns everything it printed.
+func (f *fakeGitHub) run(t *testing.T, input string, flags ...string) string {
+	t.Helper()
+	out, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	realExec, realStdout, realColorOutput, realNoColor := ghExec, os.Stdout, color.Output, color.NoColor
+	t.Cleanup(func() {
+		ghExec, os.Stdout, color.Output, color.NoColor = realExec, realStdout, realColorOutput, realNoColor
+	})
+	ghExec, os.Stdout, color.Output, color.NoColor = f.exec(t), out, out, true
 
 	cmd := &cobra.Command{}
 	cmd.Flags().Bool("force", false, "")
 	cmd.Flags().Bool("skip-confirmation", false, "")
-	for _, f := range flags {
-		if err := cmd.Flags().Set(f, "true"); err != nil {
+	for _, name := range flags {
+		if err := cmd.Flags().Set(name, "true"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +100,20 @@ func cleanup(t *testing.T, prs string, pages []string, input string, flags ...st
 	if err := cleanupForks(cmd, nil); err != nil {
 		t.Fatal(err)
 	}
-	return deleted
+
+	printed, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(printed)
+}
+
+// cleanup runs the command and returns the repositories it deleted.
+func cleanup(t *testing.T, prs string, pages []string, input string, flags ...string) []string {
+	t.Helper()
+	f := &fakeGitHub{prPages: []string{prs}, forkPages: pages}
+	f.run(t, input, flags...)
+	return f.deleted
 }
 
 func TestDeletionPrompts(t *testing.T) {
@@ -91,10 +129,10 @@ func TestDeletionPrompts(t *testing.T) {
 		{name: "closed input deletes nothing", prs: noPRs, input: ""},
 		{name: "n skips", prs: noPRs, input: "n\n"},
 		{name: "y deletes with full name", prs: noPRs, input: "y\n", want: []string{"me/a"}},
-		{name: "open PR needs a full yes", prs: openPR("me/a"), input: "y\ny\n"},
-		{name: "open PR confirmed", prs: openPR("me/a"), input: "y\nyes\n", want: []string{"me/a"}},
-		{name: "skip-confirmation", prs: openPR("me/a"), input: "y\n", flags: []string{"skip-confirmation"}, want: []string{"me/a"}},
-		{name: "force", prs: openPR("me/a"), flags: []string{"force"}, want: []string{"me/a"}},
+		{name: "open PR needs a full yes", prs: prPage("", openPR("me/a")), input: "y\ny\n"},
+		{name: "open PR confirmed", prs: prPage("", openPR("me/a")), input: "y\nyes\n", want: []string{"me/a"}},
+		{name: "skip-confirmation", prs: prPage("", openPR("me/a")), input: "y\n", flags: []string{"skip-confirmation"}, want: []string{"me/a"}},
+		{name: "force", prs: prPage("", openPR("me/a")), flags: []string{"force"}, want: []string{"me/a"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,5 +175,16 @@ func TestOpenInBrowserAsksAgain(t *testing.T) {
 	}
 	if want := []string{"https://github.com/me/a"}; !slices.Equal(opened, want) {
 		t.Errorf("opened %v, want %v", opened, want)
+	}
+}
+
+func TestOpenPRsBeyondFirstPageStillProtect(t *testing.T) {
+	f := &fakeGitHub{
+		prPages:   []string{prPage("c1", openPR("me/other")), prPage("", openPR("me/a"))},
+		forkPages: []string{page("", fork("me/a", "ADMIN"))},
+	}
+	f.run(t, "y\ny\n")
+	if len(f.deleted) != 0 {
+		t.Errorf("deleted %v, want nothing without a full yes", f.deleted)
 	}
 }

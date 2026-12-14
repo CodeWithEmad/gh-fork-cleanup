@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,41 +66,74 @@ func startSpinner(ctx context.Context) (stop func()) {
 	}
 }
 
+// viewerNodes runs a paginated query on the given connection of the viewer and
+// returns the nodes of all its pages. The query must accept an $after cursor.
+func viewerNodes[T any](ctx context.Context, query, field string) ([]T, error) {
+	var nodes []T
+	var cursor string
+
+	for {
+		args := []string{"api", "graphql", "-f", "query=" + query}
+		if cursor != "" {
+			args = append(args, "-f", "after="+cursor)
+		}
+
+		var resp struct {
+			Data struct {
+				Viewer map[string]struct {
+					Nodes    []T `json:"nodes"`
+					PageInfo struct {
+						HasNextPage bool   `json:"hasNextPage"`
+						EndCursor   string `json:"endCursor"`
+					} `json:"pageInfo"`
+				} `json:"viewer"`
+			} `json:"data"`
+		}
+		if err := ghJSON(ctx, &resp, args...); err != nil {
+			return nil, err
+		}
+
+		page := resp.Data.Viewer[field]
+		nodes = append(nodes, page.Nodes...)
+
+		if !page.PageInfo.HasNextPage {
+			return nodes, nil
+		}
+		cursor = page.PageInfo.EndCursor
+	}
+}
+
 func getReposWithOpenPRs(ctx context.Context) (map[string][]PullRequestInfo, error) {
-	// GraphQL query to get all open PRs
+	// GraphQL query to get all open PRs with pagination
 	query := `
-		query {
-		  viewer {
-			  pullRequests(states: [OPEN], first: 100) {
-				  nodes {
-					  headRepository {
-						  nameWithOwner
-					  }
-					  number
-					  title
-					  url
+		query($after: String) {
+			viewer {
+				pullRequests(states: [OPEN], first: 100, after: $after) {
+					nodes {
+						headRepository {
+							nameWithOwner
+						}
+						number
+						title
+						url
+					}
+					pageInfo {
+						hasNextPage
+						endCursor
 					}
 				}
 			}
 		}
 	`
 
-	var resp struct {
-		Data struct {
-			Viewer struct {
-				PullRequests struct {
-					Nodes []PullRequestInfo `json:"nodes"`
-				} `json:"pullRequests"`
-			} `json:"viewer"`
-		} `json:"data"`
-	}
-	if err := ghJSON(ctx, &resp, "api", "graphql", "-f", "query="+query); err != nil {
+	prs, err := viewerNodes[PullRequestInfo](ctx, query, "pullRequests")
+	if err != nil {
 		return nil, fmt.Errorf("error fetching open PRs: %w", err)
 	}
 
 	// Map repositories to their open PRs
 	reposWithPRs := make(map[string][]PullRequestInfo)
-	for _, pr := range resp.Data.Viewer.PullRequests.Nodes {
+	for _, pr := range prs {
 		if name := pr.HeadRepository.NameWithOwner; name != "" {
 			reposWithPRs[name] = append(reposWithPRs[name], pr)
 		}
@@ -141,46 +175,16 @@ func getForks(ctx context.Context) ([]Repo, error) {
 		}
 	`
 
-	var forks []Repo
-	var cursor string
-
-	for {
-		args := []string{"api", "graphql", "-f", "query=" + query}
-		if cursor != "" {
-			args = append(args, "-f", "after="+cursor)
-		}
-
-		var resp struct {
-			Data struct {
-				Viewer struct {
-					Repositories struct {
-						Nodes    []Repo `json:"nodes"`
-						PageInfo struct {
-							HasNextPage bool   `json:"hasNextPage"`
-							EndCursor   string `json:"endCursor"`
-						} `json:"pageInfo"`
-					} `json:"repositories"`
-				} `json:"viewer"`
-			} `json:"data"`
-		}
-		if err := ghJSON(ctx, &resp, args...); err != nil {
-			return nil, fmt.Errorf("error fetching forks: %w", err)
-		}
-
-		// Append the forks from this page. GitHub also lists repositories where
-		// the viewer is only a collaborator; those are not theirs to delete.
-		page := resp.Data.Viewer.Repositories
-		for _, repo := range page.Nodes {
-			if repo.ViewerPermission == "ADMIN" {
-				forks = append(forks, repo)
-			}
-		}
-
-		if !page.PageInfo.HasNextPage {
-			return forks, nil
-		}
-		cursor = page.PageInfo.EndCursor
+	repos, err := viewerNodes[Repo](ctx, query, "repositories")
+	if err != nil {
+		return nil, fmt.Errorf("error fetching forks: %w", err)
 	}
+
+	// GitHub also lists repositories where the viewer is only a collaborator;
+	// those are not theirs to delete.
+	return slices.DeleteFunc(repos, func(repo Repo) bool {
+		return repo.ViewerPermission != "ADMIN"
+	}), nil
 }
 
 func getCommitComparison(ctx context.Context, fork Repo) (*CommitComparison, error) {
