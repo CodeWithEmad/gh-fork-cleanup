@@ -48,7 +48,8 @@ type fakeGitHub struct {
 	prPages   []string
 	forkPages []string
 
-	ahead map[string]int // compare head ("owner:branch") to commits ahead; -1 fails
+	ahead    map[string]int    // compare head ("owner:branch") to commits ahead; -1 fails
+	branches map[string]string // repository to "name sha" lines
 
 	deleted []string
 }
@@ -66,6 +67,9 @@ func (f *fakeGitHub) exec(t *testing.T) func(context.Context, ...string) (bytes.
 		case strings.Contains(all, "repositories("):
 			stdout.WriteString(f.forkPages[forkPage])
 			forkPage++
+		case strings.Contains(all, "/branches?"):
+			repo, _, _ := strings.Cut(strings.TrimPrefix(args[2], "repos/"), "/branches?")
+			stdout.WriteString(f.branches[repo])
 		case strings.Contains(all, "/compare/"):
 			_, head, _ := strings.Cut(all, "...")
 			if f.ahead[head] < 0 {
@@ -216,5 +220,36 @@ func TestCommitsAheadAreHighlighted(t *testing.T) {
 		if out := f.run(t, "n\n"); !strings.Contains(out, want) {
 			t.Errorf("ahead=%d: output does not contain %q:\n%s", ahead, want, out)
 		}
+	}
+}
+
+func TestUnpushedBranchesNeedFullYes(t *testing.T) {
+	tests := []struct {
+		name     string
+		branches string
+		ahead    map[string]int
+		input    string
+		want     []string
+	}{
+		{name: "other branch ahead", branches: "main s1\nwip s2", ahead: map[string]int{"me:wip": 3}, input: "y\ny\n"},
+		{name: "confirmed", branches: "main s1\nwip s2", ahead: map[string]int{"me:wip": 3}, input: "y\nyes\n", want: []string{"me/a"}},
+		{name: "comparison fails", branches: "wip s2", ahead: map[string]int{"me:wip": -1}, input: "y\ny\n"},
+		{name: "special characters are escaped", branches: "fix#1 s2", ahead: map[string]int{"me:fix%231": 1}, input: "y\ny\n"},
+		{name: "head exists in parent", branches: "old s1", ahead: map[string]int{"me:old": -1}, input: "y\n", want: []string{"me/a"}},
+		{name: "nothing ahead", branches: "main s9", input: "y\n", want: []string{"me/a"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeGitHub{
+				prPages:   []string{noPRs},
+				forkPages: []string{page("", fork("me/a", "ADMIN"))},
+				branches:  map[string]string{"me/a": tt.branches, "up/stream": "main s1"},
+				ahead:     tt.ahead,
+			}
+			f.run(t, tt.input)
+			if !slices.Equal(f.deleted, tt.want) {
+				t.Errorf("deleted %v, want %v", f.deleted, tt.want)
+			}
+		})
 	}
 }

@@ -42,7 +42,7 @@ gh fork-cleanup [--force|-f] [--skip-confirmation|-s]
 Options:
 
 - `--force, -f`: It will automatically delete all forks. Be careful when using this option.
-- `--skip-confirmation, -s`: Skip the extra confirmation step for forks with open pull requests.
+- `--skip-confirmation, -s`: Skip the extra confirmation step for forks with open pull requests or unpushed commits.
 
 The extension will:
 
@@ -51,7 +51,8 @@ The extension will:
 3. List all your forked repositories with their last update times
 4. Warn you about forks that have open pull requests
 5. Ask if you want to delete each fork
-6. Process your choice (delete or skip)
+6. Check every branch of a fork you chose to delete, and ask again if it has commits the parent does not have
+7. Process your choice (delete or skip)
 
 ## Development
 
