@@ -89,6 +89,14 @@ The extension will:
     go build -o gh-fork-cleanup
     ```
 
+4. Run the tests
+
+    ```bash
+    go test ./...
+    ```
+
+The entry point is `main.go`. Everything else lives in [`internal/cleanup`](internal/cleanup).
+
 and enjoy hacking!
 
 ## Contributing

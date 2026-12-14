@@ -1,4 +1,4 @@
-package main
+package cleanup
 
 import (
 	"context"
@@ -29,7 +29,7 @@ func TestExitCodes(t *testing.T) {
 		{ctx: canceled, arg: "--force", want: 130},
 	} {
 		os.Args = []string{"gh-fork-cleanup", tt.arg}
-		if got := run(tt.ctx); got != tt.want {
+		if got := Run(tt.ctx); got != tt.want {
 			t.Errorf("%s: exit code %d, want %d", tt.arg, got, tt.want)
 		}
 	}
@@ -44,7 +44,7 @@ func TestForcedColorIsIgnored(t *testing.T) {
 	os.Args = []string{"gh-fork-cleanup", "--help"}
 	os.Stdout, _ = os.CreateTemp(t.TempDir(), "help")
 
-	run(context.Background())
+	Run(context.Background())
 
 	for _, name := range []string{"CLICOLOR_FORCE", "GH_FORCE_TTY"} {
 		if value, set := os.LookupEnv(name); set {

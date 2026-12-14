@@ -1,4 +1,4 @@
-package main
+package cleanup
 
 // Owner is the account that owns a repository.
 type Owner struct {
