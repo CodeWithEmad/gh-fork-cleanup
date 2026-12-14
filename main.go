@@ -324,7 +324,7 @@ func newRootCmd() *cobra.Command {
 		Short: "Clean up your GitHub forks",
 		Long: `A CLI tool to help you clean up your GitHub forks.
 It shows you all your forks, highlighting those that haven't been updated recently
-and allows you to delete them if they don't have any open pull requests.`,
+and asks before deleting each one, with an extra confirmation when you could lose work.`,
 		RunE:          cleanupForks,
 		SilenceUsage:  true, // Don't show usage on error
 		SilenceErrors: true, // Disable cobra error handling. Errors are handled in the main function, we skip some of them

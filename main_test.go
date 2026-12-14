@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -330,5 +331,15 @@ func TestUnknownSortOrderFails(t *testing.T) {
 	cmd.SetArgs([]string{"--sort=size"})
 	if err := cmd.ExecuteContext(context.Background()); err == nil {
 		t.Error("want an error for an unknown sort order")
+	}
+}
+
+func TestReadStopsWhenCanceled(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close() // lets the pending scan finish
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := newScanner(r).Read(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want context.Canceled", err)
 	}
 }
