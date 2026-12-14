@@ -434,6 +434,10 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 			return err
 		}
 	}
+	// Ctrl+C during the last deletion must not look like success
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fmt.Println()
 	color.New(color.FgCyan, color.Bold).Println("✨ Process complete!")
 
@@ -618,6 +622,10 @@ func deleteRepo(ctx context.Context, repo string) {
 func run(ctx context.Context) int {
 	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt)
 	defer cancel()
+
+	// These make gh color its JSON output, which then cannot be parsed
+	os.Unsetenv("CLICOLOR_FORCE")
+	os.Unsetenv("GH_FORCE_TTY")
 
 	err := newRootCmd().ExecuteContext(ctx)
 	if err != nil {

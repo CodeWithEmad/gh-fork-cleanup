@@ -523,3 +523,81 @@ func TestArgumentsAreRejected(t *testing.T) {
 		t.Errorf("err %v, deleted %v: want an error and nothing deleted", err, f.deleted)
 	}
 }
+
+// A colored gh response is not valid JSON.
+func TestForcedColorIsIgnored(t *testing.T) {
+	t.Setenv("CLICOLOR_FORCE", "1")
+	t.Setenv("GH_FORCE_TTY", "1")
+	realArgs, realStdout := os.Args, os.Stdout
+	t.Cleanup(func() { os.Args, os.Stdout = realArgs, realStdout })
+	os.Args = []string{"gh-fork-cleanup", "--help"}
+	os.Stdout, _ = os.CreateTemp(t.TempDir(), "help")
+
+	run(context.Background())
+
+	for _, name := range []string{"CLICOLOR_FORCE", "GH_FORCE_TTY"} {
+		if value, set := os.LookupEnv(name); set {
+			t.Errorf("%s is still set to %q", name, value)
+		}
+	}
+}
+
+func TestAnswers(t *testing.T) {
+	two := []string{page("", fork("me/a", "ADMIN"), fork("me/b", "ADMIN"))}
+	for _, tt := range []struct {
+		name  string
+		input string
+		flags []string
+		want  []string
+	}{
+		{name: "a last line without newline is used only once", input: "y", want: []string{"me/a"}},
+		{name: "capitals and spaces", input: "  Y \nn\n", want: []string{"me/a"}},
+		{name: "yes is not y", input: "yes\nyes\n"},
+		{name: "o twice does not delete", input: "o\no\n"},
+		{name: "force with another number", input: "1\n", flags: []string{"force"}},
+		{name: "force with more than the number", input: "2 2\n", flags: []string{"force"}},
+		{name: "force with spaces around the number", input: " 2 \n", flags: []string{"force"}, want: []string{"me/a", "me/b"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			realOpen := openURL
+			t.Cleanup(func() { openURL = realOpen })
+			openURL = func(string) error { return nil }
+
+			if got := cleanup(t, noPRs, two, tt.input, tt.flags...); !slices.Equal(got, tt.want) {
+				t.Errorf("deleted %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Ctrl+C while a repository is being deleted must not report success.
+func TestInterruptedDeletionIsReported(t *testing.T) {
+	for name, input := range map[string]string{"prompt": "y\n", "force": "1\n"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			f := oneFork()
+			fake := f.exec(t)
+			real := ghExec
+			t.Cleanup(func() { ghExec = real })
+			ghExec = func(c context.Context, args ...string) (bytes.Buffer, bytes.Buffer, error) {
+				if args[0] == "repo" {
+					cancel()
+				}
+				return fake(c, args...)
+			}
+
+			cmd := newRootCmd()
+			if name == "force" {
+				cmd.SetArgs([]string{"--force"})
+			} else {
+				cmd.SetArgs([]string{})
+			}
+			cmd.SetIn(strings.NewReader(input))
+			if err := cmd.ExecuteContext(ctx); !errors.Is(err, context.Canceled) {
+				t.Errorf("got %v, want context.Canceled", err)
+			}
+		})
+	}
+}
