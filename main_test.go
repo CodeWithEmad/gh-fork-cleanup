@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/fatih/color"
 )
@@ -54,6 +55,7 @@ type fakeGitHub struct {
 
 	ahead    map[string]int    // compare head ("owner:branch") to commits ahead; -1 fails
 	branches map[string]string // repository to "name sha" lines
+	fail     string            // gh calls containing this fail
 
 	deleted []string
 }
@@ -63,6 +65,8 @@ func (f *fakeGitHub) exec(t *testing.T) func(context.Context, ...string) (bytes.
 	return func(_ context.Context, args ...string) (stdout, stderr bytes.Buffer, err error) {
 		all := strings.Join(args, " ")
 		switch {
+		case f.fail != "" && strings.Contains(all, f.fail):
+			err = errors.New("gh failed")
 		case args[0] == "repo" && args[1] == "delete":
 			f.deleted = append(f.deleted, args[2])
 		case strings.Contains(all, "pullRequests("):
@@ -92,15 +96,25 @@ func (f *fakeGitHub) exec(t *testing.T) func(context.Context, ...string) (bytes.
 // run runs the command against the fake and returns everything it printed.
 func (f *fakeGitHub) run(t *testing.T, input string, flags ...string) string {
 	t.Helper()
+	printed, err := f.execute(t, strings.NewReader(input), flags...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return printed
+}
+
+// execute is run for tests that need the command's error.
+func (f *fakeGitHub) execute(t *testing.T, input io.Reader, flags ...string) (string, error) {
+	t.Helper()
 	out, err := os.CreateTemp(t.TempDir(), "out")
 	if err != nil {
 		t.Fatal(err)
 	}
-	realExec, realStdout, realColorOutput, realNoColor := ghExec, os.Stdout, color.Output, color.NoColor
+	realExec, realStdout, realStderr, realColorOutput, realNoColor := ghExec, os.Stdout, os.Stderr, color.Output, color.NoColor
 	t.Cleanup(func() {
-		ghExec, os.Stdout, color.Output, color.NoColor = realExec, realStdout, realColorOutput, realNoColor
+		ghExec, os.Stdout, os.Stderr, color.Output, color.NoColor = realExec, realStdout, realStderr, realColorOutput, realNoColor
 	})
-	ghExec, os.Stdout, color.Output, color.NoColor = f.exec(t), out, out, true
+	ghExec, os.Stdout, os.Stderr, color.Output, color.NoColor = f.exec(t), out, out, out, true
 
 	args := []string{} // not nil, or cobra reads os.Args
 	for _, name := range flags {
@@ -108,16 +122,14 @@ func (f *fakeGitHub) run(t *testing.T, input string, flags ...string) string {
 	}
 	cmd := newRootCmd()
 	cmd.SetArgs(args)
-	cmd.SetIn(strings.NewReader(input))
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	cmd.SetIn(input)
+	runErr := cmd.ExecuteContext(context.Background())
 
 	printed, err := os.ReadFile(out.Name())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(printed)
+	return string(printed), runErr
 }
 
 // cleanup runs the command and returns the repositories it deleted.
@@ -341,5 +353,149 @@ func TestReadStopsWhenCanceled(t *testing.T) {
 	cancel()
 	if err := newScanner(r).Read(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v, want context.Canceled", err)
+	}
+}
+
+// oneFork is a fake with a single fork and no pull requests.
+func oneFork() *fakeGitHub {
+	return &fakeGitHub{prPages: []string{noPRs}, forkPages: []string{page("", fork("me/a", "ADMIN"))}}
+}
+
+func TestFetchFailuresDeleteNothing(t *testing.T) {
+	badJSON := oneFork()
+	badJSON.prPages = []string{"not json"}
+
+	for name, f := range map[string]*fakeGitHub{
+		"pull requests":   {fail: "pullRequests("},
+		"forks":           {prPages: []string{noPRs}, fail: "repositories("},
+		"unreadable JSON": badJSON,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := f.execute(t, strings.NewReader("1\n"), "force"); err == nil {
+				t.Error("want an error")
+			}
+			if len(f.deleted) != 0 {
+				t.Errorf("deleted %v, want nothing", f.deleted)
+			}
+		})
+	}
+}
+
+func TestInputFailureDeletesNothing(t *testing.T) {
+	realOpen := openURL
+	t.Cleanup(func() { openURL = realOpen })
+	openURL = func(string) error { return nil }
+
+	// The input breaks at the first, second and third prompt
+	for _, answered := range []string{"", "o\n", "y\n"} {
+		f := oneFork()
+		f.prPages = []string{prPage("", openPR("me/a"))}
+		input := io.MultiReader(strings.NewReader(answered), iotest.ErrReader(errors.New("broken input")))
+
+		if _, err := f.execute(t, input); err == nil || !strings.Contains(err.Error(), "broken input") {
+			t.Errorf("after %q: got error %v", answered, err)
+		}
+		if len(f.deleted) != 0 {
+			t.Errorf("after %q: deleted %v, want nothing", answered, f.deleted)
+		}
+	}
+}
+
+func TestFailedBranchListingNeedsFullYes(t *testing.T) {
+	f := oneFork()
+	f.fail = "/branches?"
+	out := f.run(t, "y\ny\n")
+	if len(f.deleted) != 0 || !strings.Contains(out, "could not check for unpushed commits") {
+		t.Errorf("deleted %v, output:\n%s", f.deleted, out)
+	}
+}
+
+func TestUnavailableParentNeedsFullYes(t *testing.T) {
+	f := oneFork()
+	f.forkPages = []string{page("", `{"nameWithOwner":"me/a","viewerPermission":"ADMIN","isArchived":true,"parent":null}`)}
+	out := f.run(t, "y\ny\n")
+	for _, want := range []string{"archived", "Could not compare commits", "parent repository is not available"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q:\n%s", want, out)
+		}
+	}
+	if len(f.deleted) != 0 {
+		t.Errorf("deleted %v, want nothing", f.deleted)
+	}
+}
+
+func TestFailedDeletionContinues(t *testing.T) {
+	f := oneFork()
+	f.forkPages = []string{page("", fork("me/a", "ADMIN"), fork("me/b", "ADMIN"))}
+	f.fail = "repo delete me/a"
+	out := f.run(t, "y\ny\n")
+	if want := []string{"me/b"}; !slices.Equal(f.deleted, want) || !strings.Contains(out, "Error deleting me/a") {
+		t.Errorf("deleted %v, output:\n%s", f.deleted, out)
+	}
+}
+
+func TestBrowserFailureStillAsks(t *testing.T) {
+	real := openURL
+	t.Cleanup(func() { openURL = real })
+	openURL = func(string) error { return errors.New("no browser") }
+
+	f := oneFork()
+	out := f.run(t, "o\ny\n")
+	if !strings.Contains(out, "Error opening URL") || len(f.deleted) != 1 {
+		t.Errorf("deleted %v, output:\n%s", f.deleted, out)
+	}
+}
+
+func TestMessages(t *testing.T) {
+	var many []string
+	for i := range 6 {
+		many = append(many, pr("me/a", "MERGED", i))
+	}
+	noForks, longList, nothingSafe := oneFork(), oneFork(), oneFork()
+	noForks.forkPages = []string{page("")}
+	longList.prPages = []string{prPage("", many...)}
+	nothingSafe.prPages = []string{prPage("", openPR("me/a"))}
+
+	for _, tt := range []struct {
+		fake  *fakeGitHub
+		flags []string
+		want  string
+	}{
+		{fake: noForks, want: "No forked repositories found."},
+		{fake: longList, want: "...and 1 more"},
+		{fake: nothingSafe, flags: []string{"force"}, want: "No fork can be deleted without risk"},
+	} {
+		if out := tt.fake.run(t, "", tt.flags...); !strings.Contains(out, tt.want) {
+			t.Errorf("output does not contain %q:\n%s", tt.want, out)
+		}
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	realArgs, realExec, realStdout, realStderr := os.Args, ghExec, os.Stdout, os.Stderr
+	t.Cleanup(func() { os.Args, ghExec, os.Stdout, os.Stderr = realArgs, realExec, realStdout, realStderr })
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+	ghExec, os.Stdout, os.Stderr = (&fakeGitHub{fail: "api"}).exec(t), devNull, devNull
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for _, tt := range []struct {
+		ctx  context.Context
+		arg  string
+		want int
+	}{
+		{ctx: context.Background(), arg: "--help", want: 0},
+		{ctx: context.Background(), arg: "--sort=size", want: 1},
+		{ctx: canceled, arg: "--force", want: 130},
+	} {
+		os.Args = []string{"gh-fork-cleanup", tt.arg}
+		if got := run(tt.ctx); got != tt.want {
+			t.Errorf("%s: exit code %d, want %d", tt.arg, got, tt.want)
+		}
 	}
 }
