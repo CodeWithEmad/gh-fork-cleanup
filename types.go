@@ -17,6 +17,7 @@ type Repo struct {
 	ViewerPermission string `json:"viewerPermission"`
 	IsArchived       bool   `json:"isArchived"`
 	UpdatedAt        string `json:"updatedAt"`
+	PushedAt         string `json:"pushedAt"`
 	Parent           struct {
 		NameWithOwner    string `json:"nameWithOwner"`
 		DefaultBranchRef Branch `json:"defaultBranchRef"`

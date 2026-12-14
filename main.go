@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"net/url"
 	"os"
 	"os/signal"
@@ -155,6 +157,7 @@ func getForks(ctx context.Context) ([]Repo, error) {
 					nodes {
 						nameWithOwner
 						updatedAt
+						pushedAt
 						isArchived
 						viewerPermission
 						owner {
@@ -294,6 +297,27 @@ func reasonsToKeep(ctx context.Context, fork Repo, openPRs []PullRequestInfo) []
 	return append(reasons, unpushed...)
 }
 
+// sortOrders are the values accepted by --sort.
+var sortOrders = []string{"updated", "pushed", "prs", "random"}
+
+// sortForks orders forks by one of sortOrders. They arrive most recently
+// updated first, which is also how ties are ordered.
+func sortForks(forks []Repo, prs map[string][]PullRequestInfo, order string) {
+	openPRs := func(fork Repo) int {
+		open, _, _ := splitByState(prs[fork.NameWithOwner])
+		return len(open)
+	}
+
+	switch order {
+	case "pushed": // most recently pushed first
+		slices.SortStableFunc(forks, func(a, b Repo) int { return strings.Compare(b.PushedAt, a.PushedAt) })
+	case "prs": // most open pull requests first
+		slices.SortStableFunc(forks, func(a, b Repo) int { return cmp.Compare(openPRs(b), openPRs(a)) })
+	case "random":
+		rand.Shuffle(len(forks), func(i, j int) { forks[i], forks[j] = forks[j], forks[i] })
+	}
+}
+
 func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gh fork-cleanup",
@@ -308,6 +332,8 @@ and allows you to delete them if they don't have any open pull requests.`,
 	cmd.Flags().BoolP("skip-confirmation", "s", false, "Skip the extra confirmation for forks with open pull requests or unpushed commits")
 	cmd.Flags().BoolP("force", "f", false, "Delete all forks without open pull requests or unpushed commits, after one confirmation")
 	cmd.Flags().BoolP("help", "h", false, "Show help for the fork-cleanup extension")
+	cmd.Flags().String("sort", "updated", "Order of forks: "+strings.Join(sortOrders, ", "))
+	cmd.Flags().BoolP("reverse", "r", false, "Reverse the order of forks")
 	cmd.MarkFlagsMutuallyExclusive("force", "skip-confirmation")
 	return cmd
 }
@@ -322,6 +348,17 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	skipConfirmation, err := cmd.Flags().GetBool("skip-confirmation")
+	if err != nil {
+		return err
+	}
+	order, err := cmd.Flags().GetString("sort")
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(sortOrders, order) {
+		return fmt.Errorf("unknown sort order %q, use one of: %s", order, strings.Join(sortOrders, ", "))
+	}
+	reverse, err := cmd.Flags().GetBool("reverse")
 	if err != nil {
 		return err
 	}
@@ -348,6 +385,11 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 	}
 
 	color.New(color.FgCyan, color.Bold).Printf("📦 Found %d forks\n", len(forks))
+	sortForks(forks, reposWithPRs, order)
+	if reverse {
+		slices.Reverse(forks)
+	}
+
 	input := newScanner(cmd.InOrStdin())
 	var safeToDelete []string // collected with --force, deleted after confirmation
 	for _, fork := range forks {

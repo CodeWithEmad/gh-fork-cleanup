@@ -37,12 +37,14 @@ gh extension install CodeWithEmad/gh-fork-cleanup
 Simply run:
 
 ```bash
-gh fork-cleanup [--force|-f | --skip-confirmation|-s]
+gh fork-cleanup [--force|-f | --skip-confirmation|-s] [--sort updated|pushed|prs|random] [--reverse|-r]
 ```
 
 Options:
 
 - `--force, -f`: Delete all forks that have no open pull request and no unpushed commit on any branch. They are listed first, and you confirm by typing how many there are. Cannot be combined with `--skip-confirmation`.
+- `--sort`: Order of the forks: `updated` (default, newest first), `pushed` (last push first), `prs` (most open pull requests first) or `random`.
+- `--reverse, -r`: Reverse that order. For example, `--sort pushed --reverse` starts with the forks you pushed to longest ago.
 - `--skip-confirmation, -s`: Skip the extra confirmation step for forks with open pull requests or unpushed commits.
 
 The extension will:
