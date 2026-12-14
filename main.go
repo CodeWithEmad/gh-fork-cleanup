@@ -104,17 +104,20 @@ func viewerNodes[T any](ctx context.Context, query, field string) ([]T, error) {
 	}
 }
 
-func getReposWithOpenPRs(ctx context.Context) (map[string][]PullRequestInfo, error) {
-	// GraphQL query to get all open PRs with pagination
+// getPullRequests returns the pull requests of the viewer, newest first, by the
+// repository holding their branch.
+func getPullRequests(ctx context.Context) (map[string][]PullRequestInfo, error) {
+	// GraphQL query to get all PRs with pagination
 	query := `
 		query($after: String) {
 			viewer {
-				pullRequests(states: [OPEN], first: 100, after: $after) {
+				pullRequests(first: 100, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
 					nodes {
 						headRepository {
 							nameWithOwner
 						}
 						number
+						state
 						title
 						url
 					}
@@ -129,10 +132,10 @@ func getReposWithOpenPRs(ctx context.Context) (map[string][]PullRequestInfo, err
 
 	prs, err := viewerNodes[PullRequestInfo](ctx, query, "pullRequests")
 	if err != nil {
-		return nil, fmt.Errorf("error fetching open PRs: %w", err)
+		return nil, fmt.Errorf("error fetching pull requests: %w", err)
 	}
 
-	// Map repositories to their open PRs
+	// Map repositories to their PRs
 	reposWithPRs := make(map[string][]PullRequestInfo)
 	for _, pr := range prs {
 		if name := pr.HeadRepository.NameWithOwner; name != "" {
@@ -326,9 +329,8 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 	stopSpinner := startSpinner(ctx)
 	defer stopSpinner()
 
-	// Get all repos with open PRs
-	color.New(color.FgBlue).Println("Fetching repositories with open pull requests...")
-	reposWithPRs, err := getReposWithOpenPRs(ctx)
+	color.New(color.FgBlue).Println("Fetching your pull requests...")
+	reposWithPRs, err := getPullRequests(ctx)
 	if err != nil {
 		return err
 	}
@@ -352,11 +354,11 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		prs := reposWithPRs[fork.NameWithOwner]
-		printFork(ctx, fork, prs)
+		open, closed, merged := splitByState(reposWithPRs[fork.NameWithOwner])
+		printFork(ctx, fork, open, closed, merged)
 
 		if force {
-			if reasons := reasonsToKeep(ctx, fork, prs); len(reasons) > 0 {
+			if reasons := reasonsToKeep(ctx, fork, open); len(reasons) > 0 {
 				printReasons(reasons)
 				color.New(color.FgBlue).Printf("🛡️  Keeping %s\n", fork.NameWithOwner)
 			} else {
@@ -365,7 +367,7 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 			continue
 		}
 
-		confirmed, err := confirmDelete(ctx, input, fork, prs, skipConfirmation)
+		confirmed, err := confirmDelete(ctx, input, fork, open, skipConfirmation)
 		if err != nil {
 			return fmt.Errorf("error reading input: %w", err)
 		}
@@ -427,7 +429,7 @@ func printReasons(reasons []string) {
 }
 
 // printFork shows what the user needs to know before deciding about a fork.
-func printFork(ctx context.Context, fork Repo, prs []PullRequestInfo) {
+func printFork(ctx context.Context, fork Repo, open, closed, merged []PullRequestInfo) {
 	fmt.Print("\n")
 	color.New(color.FgGreen, color.Bold).Printf("📂 Repository: %s\n", fork.NameWithOwner)
 	color.New(color.FgBlue).Printf("   🔄 Forked from: %s\n", fork.Parent.NameWithOwner)
@@ -450,14 +452,46 @@ func printFork(ctx context.Context, fork Repo, prs []PullRequestInfo) {
 	}
 
 	// Show PR information upfront
-	if len(prs) > 0 {
-		color.New(color.FgRed).Printf("   ⚠️ Has %d open pull request(s):\n", len(prs))
-		for _, pr := range prs {
-			color.New(color.FgYellow).Printf("      #%d: %s\n", pr.Number, pr.Title)
-			color.New(color.FgBlue).Printf("      URL: %s\n", pr.URL)
-		}
+	if len(open) > 0 {
+		color.New(color.FgRed).Printf("   ⚠️ Has %d open pull request(s):\n", len(open))
+		printPRs(open)
+	}
+	if len(closed) > 0 {
+		color.New(color.FgRed).Printf("   🚫 %d pull request(s) closed without merging:\n", len(closed))
+		printPRs(closed)
+	}
+	if len(merged) > 0 {
+		color.New(color.FgGreen).Printf("   🟣 %d merged pull request(s):\n", len(merged))
+		printPRs(merged)
 	}
 	color.New(color.FgYellow).Printf("   📅 Last updated: %s\n", fork.UpdatedAt)
+}
+
+// splitByState groups pull requests by state. Unknown states count as open.
+func splitByState(prs []PullRequestInfo) (open, closed, merged []PullRequestInfo) {
+	for _, pr := range prs {
+		switch pr.State {
+		case "CLOSED":
+			closed = append(closed, pr)
+		case "MERGED":
+			merged = append(merged, pr)
+		default:
+			open = append(open, pr)
+		}
+	}
+	return open, closed, merged
+}
+
+// printPRs lists the newest pull requests of prs.
+func printPRs(prs []PullRequestInfo) {
+	const limit = 5
+	for _, pr := range prs[:min(len(prs), limit)] {
+		color.New(color.FgYellow).Printf("      #%d: %s\n", pr.Number, pr.Title)
+		color.New(color.FgBlue).Printf("      URL: %s\n", pr.URL)
+	}
+	if hidden := len(prs) - limit; hidden > 0 {
+		fmt.Printf("      ...and %d more\n", hidden)
+	}
 }
 
 // ask prints a prompt and returns the answer, trimmed and lowercased.

@@ -36,8 +36,12 @@ func prPage(next string, prs ...string) string {
 	return connection("pullRequests", next, prs...)
 }
 
+func pr(repo, state string, number int) string {
+	return fmt.Sprintf(`{"headRepository":{"nameWithOwner":%q},"state":%q,"number":%d}`, repo, state, number)
+}
+
 func openPR(repo string) string {
-	return `{"headRepository":{"nameWithOwner":"` + repo + `"},"number":1}`
+	return pr(repo, "OPEN", 1)
 }
 
 var noPRs = prPage("")
@@ -271,5 +275,22 @@ func TestForceAndSkipConfirmationAreExclusive(t *testing.T) {
 	cmd.SetArgs([]string{"--force", "--skip-confirmation"})
 	if err := cmd.ExecuteContext(context.Background()); err == nil {
 		t.Error("want an error when both flags are set")
+	}
+}
+
+func TestClosedAndMergedPRsAreListed(t *testing.T) {
+	f := &fakeGitHub{
+		prPages:   []string{prPage("", pr("me/a", "CLOSED", 7), pr("me/a", "MERGED", 8))},
+		forkPages: []string{page("", fork("me/a", "ADMIN"))},
+	}
+	out := f.run(t, "y\n")
+	for _, want := range []string{"1 pull request(s) closed without merging", "#7:", "1 merged pull request(s)", "#8:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q:\n%s", want, out)
+		}
+	}
+	// Only open pull requests need a second confirmation
+	if want := []string{"me/a"}; !slices.Equal(f.deleted, want) {
+		t.Errorf("deleted %v, want %v", f.deleted, want)
 	}
 }

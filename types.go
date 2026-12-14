@@ -24,12 +24,13 @@ type Repo struct {
 	DefaultBranchRef Branch `json:"defaultBranchRef"`
 }
 
-// PullRequestInfo is an open pull request authored by the viewer.
+// PullRequestInfo is a pull request authored by the viewer.
 type PullRequestInfo struct {
 	HeadRepository struct {
 		NameWithOwner string `json:"nameWithOwner"`
 	} `json:"headRepository"`
 	Number int    `json:"number"`
+	State  string `json:"state"` // OPEN, CLOSED or MERGED
 	Title  string `json:"title"`
 	URL    string `json:"url"`
 }

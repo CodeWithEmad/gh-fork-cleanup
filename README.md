@@ -7,6 +7,7 @@
 ## Features
 
 - 🔍 Detects and warns about forks with open pull requests
+- 🧾 Lists the merged and closed pull requests made from each fork
 - 🔄 Shows commit comparison with parent repository, highlighting commits that exist only in your fork
 - 📦 Identifies archived repositories
 - 📅 Shows last update time for each fork
@@ -47,7 +48,7 @@ Options:
 The extension will:
 
 1. Show a loading spinner while fetching your forks
-2. Check for any open pull requests from your forks
+2. Check for any pull requests from your forks
 3. List all your forked repositories with their last update times
 4. Warn you about forks that have open pull requests
 5. Ask if you want to delete each fork
