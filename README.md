@@ -69,7 +69,8 @@ The extension will:
 4. Warn you about forks that have open pull requests
 5. Ask if you want to delete each fork
 6. Check every branch of a fork you chose to delete, and ask again if it has commits the parent does not have
-7. Process your choice (delete or skip)
+7. Process your choice (delete or skip), or quit with `q`
+8. Show how many forks were deleted and skipped
 
 ## Development
 

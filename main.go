@@ -417,12 +417,13 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 
 	input := newScanner(cmd.InOrStdin())
 	var safeToDelete []string // collected with --force, deleted after confirmation
-	for _, fork := range forks {
+	var deleted, failed, notReviewed int
+	for i, fork := range forks {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		open, closed, merged := splitByState(reposWithPRs[fork.NameWithOwner])
-		printFork(ctx, fork, open, closed, merged)
+		printFork(ctx, fmt.Sprintf("%d/%d", i+1, len(forks)), fork, open, closed, merged)
 
 		if force {
 			if reasons := reasonsToKeep(ctx, fork, open); len(reasons) > 0 {
@@ -435,6 +436,10 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 		}
 
 		confirmed, err := confirmDelete(ctx, input, fork, open, skipConfirmation)
+		if errors.Is(err, errQuit) {
+			notReviewed = len(forks) - i
+			break
+		}
 		if err != nil {
 			return fmt.Errorf("error reading input: %w", err)
 		}
@@ -442,11 +447,15 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 			color.New(color.FgBlue).Printf("⏭️  Skipping %s...\n", fork.NameWithOwner)
 			continue
 		}
-		deleteRepo(ctx, fork.NameWithOwner)
+		if deleteRepo(ctx, fork.NameWithOwner) {
+			deleted++
+		} else {
+			failed++
+		}
 	}
 
 	if force {
-		if err := deleteAll(ctx, input, safeToDelete); err != nil {
+		if deleted, failed, err = deleteAll(ctx, input, safeToDelete); err != nil {
 			return err
 		}
 	}
@@ -455,17 +464,25 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	fmt.Println()
-	color.New(color.FgCyan, color.Bold).Println("✨ Process complete!")
+	summary := fmt.Sprintf("Deleted %d, skipped %d", deleted, len(forks)-deleted-failed-notReviewed)
+	if failed > 0 {
+		summary += fmt.Sprintf(", failed %d", failed)
+	}
+	if notReviewed > 0 {
+		summary += fmt.Sprintf(", not reviewed %d", notReviewed)
+	}
+	color.New(color.FgCyan, color.Bold).Printf("✨ Process complete! %s.\n", summary)
 
 	return nil
 }
 
 // deleteAll lists repos and deletes them once the user types how many there are.
-func deleteAll(ctx context.Context, input *scanner, repos []string) error {
+// It returns how many were deleted and how many failed.
+func deleteAll(ctx context.Context, input *scanner, repos []string) (deleted, failed int, err error) {
 	fmt.Println()
 	if len(repos) == 0 {
 		fmt.Println("No fork can be deleted without risk of losing work.")
-		return nil
+		return 0, 0, nil
 	}
 
 	red := color.New(color.FgRed, color.Bold)
@@ -476,20 +493,24 @@ func deleteAll(ctx context.Context, input *scanner, repos []string) error {
 
 	answer, err := ask(ctx, input, red, fmt.Sprintf("❗ Type %d to delete them, anything else cancels: ", len(repos)))
 	if err != nil {
-		return fmt.Errorf("error reading input: %w", err)
+		return 0, 0, fmt.Errorf("error reading input: %w", err)
 	}
 	if answer != strconv.Itoa(len(repos)) {
 		color.New(color.FgBlue).Println("Cancelled. Nothing was deleted.")
-		return nil
+		return 0, 0, nil
 	}
 
 	for _, repo := range repos {
 		if err := ctx.Err(); err != nil {
-			return err
+			return deleted, failed, err
 		}
-		deleteRepo(ctx, repo)
+		if deleteRepo(ctx, repo) {
+			deleted++
+		} else {
+			failed++
+		}
 	}
-	return nil
+	return deleted, failed, nil
 }
 
 // printReasons shows what could be lost by deleting a fork.
@@ -500,9 +521,9 @@ func printReasons(reasons []string) {
 }
 
 // printFork shows what the user needs to know before deciding about a fork.
-func printFork(ctx context.Context, fork Repo, open, closed, merged []PullRequestInfo) {
+func printFork(ctx context.Context, position string, fork Repo, open, closed, merged []PullRequestInfo) {
 	fmt.Print("\n")
-	color.New(color.FgGreen, color.Bold).Printf("📂 Repository: %s\n", fork.NameWithOwner)
+	color.New(color.FgGreen, color.Bold).Printf("📂 Repository (%s): %s\n", position, fork.NameWithOwner)
 	color.New(color.FgBlue).Printf("   🔄 Forked from: %s\n", fork.Parent.NameWithOwner)
 	if fork.IsArchived {
 		color.New(color.FgRed).Println("   📦 This repository is archived")
@@ -574,14 +595,24 @@ func ask(ctx context.Context, input *scanner, style *color.Color, prompt string)
 	return strings.ToLower(strings.TrimSpace(input.Text())), nil
 }
 
+// errQuit means the user asked to stop reviewing forks.
+var errQuit = errors.New("quit")
+
 // confirmDelete asks whether to delete fork. Anything but an explicit
 // confirmation means no. If something could be lost, the user must also type
-// "yes", unless skipConfirmation is set.
+// "yes", unless skipConfirmation is set. Answering "q" returns errQuit.
 func confirmDelete(ctx context.Context, input *scanner, fork Repo, openPRs []PullRequestInfo, skipConfirmation bool) (bool, error) {
 	repo := fork.NameWithOwner
 	magenta := color.New(color.FgMagenta)
+	askOrQuit := func(style *color.Color, prompt string) (string, error) {
+		answer, err := ask(ctx, input, style, prompt)
+		if err == nil && answer == "q" {
+			err = errQuit
+		}
+		return answer, err
+	}
 
-	answer, err := ask(ctx, input, magenta, "❔ Delete this repository? (y/n/o to open in browser, default n): ")
+	answer, err := askOrQuit(magenta, "❔ Delete this repository? (y/n/o to open in browser/q to quit, default n): ")
 	if err != nil {
 		return false, err
 	}
@@ -593,7 +624,7 @@ func confirmDelete(ctx context.Context, input *scanner, fork Repo, openPRs []Pul
 			fmt.Fprintf(os.Stderr, "Error opening URL: %v\n", err)
 		}
 		// Ask again after opening the URL
-		answer, err = ask(ctx, input, magenta, "❔ Delete this repository? (y/n, default n): ")
+		answer, err = askOrQuit(magenta, "❔ Delete this repository? (y/n/q to quit, default n): ")
 		if err != nil {
 			return false, err
 		}
@@ -613,20 +644,22 @@ func confirmDelete(ctx context.Context, input *scanner, fork Repo, openPRs []Pul
 	}
 	printReasons(reasons)
 
-	answer, err = ask(ctx, input, color.New(color.FgRed, color.Bold),
-		"❗ You may lose work. Are you ABSOLUTELY sure you want to delete it? (yes/N): ")
+	answer, err = askOrQuit(color.New(color.FgRed, color.Bold),
+		"❗ You may lose work. Are you ABSOLUTELY sure you want to delete it? (yes/N, q to quit): ")
 	return answer == "yes", err
 }
 
-// deleteRepo deletes a repository. A failure is reported and does not stop the run.
-func deleteRepo(ctx context.Context, repo string) {
+// deleteRepo deletes a repository and reports whether it worked. A failure is
+// printed and does not stop the run.
+func deleteRepo(ctx context.Context, repo string) bool {
 	color.New(color.FgRed).Printf("🗑️  Deleting %s...\n", repo)
 	_, stderr, err := ghExec(ctx, "repo", "delete", repo, "--yes")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error deleting %s: %v %s\n", repo, err, stderr.String())
-		return
+		return false
 	}
 	color.New(color.FgGreen).Printf("✅ Successfully deleted %s.\n", repo)
+	return true
 }
 
 // run executes the root command and handles context cancellation.
