@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -31,27 +30,53 @@ and asks before deleting each one, with an extra confirmation when you could los
 	return cmd
 }
 
+// options are the command line flags.
+type options struct {
+	force, skipConfirmation, reverse bool
+	order                            string
+}
+
+func parseOptions(cmd *cobra.Command) (o options, err error) {
+	flags := cmd.Flags()
+	if o.force, err = flags.GetBool("force"); err != nil {
+		return o, err
+	}
+	if o.skipConfirmation, err = flags.GetBool("skip-confirmation"); err != nil {
+		return o, err
+	}
+	if o.reverse, err = flags.GetBool("reverse"); err != nil {
+		return o, err
+	}
+	if o.order, err = flags.GetString("sort"); err != nil {
+		return o, err
+	}
+	if !slices.Contains(sortOrders, o.order) {
+		return o, fmt.Errorf("unknown sort order %q, use one of: %s", o.order, strings.Join(sortOrders, ", "))
+	}
+	return o, nil
+}
+
+// result counts what happened to the forks. The rest were skipped.
+type result struct {
+	deleted, failed, notReviewed int
+}
+
+func (r result) summary(total int) string {
+	s := fmt.Sprintf("Deleted %d, skipped %d", r.deleted, total-r.deleted-r.failed-r.notReviewed)
+	if r.failed > 0 {
+		s += fmt.Sprintf(", failed %d", r.failed)
+	}
+	if r.notReviewed > 0 {
+		s += fmt.Sprintf(", not reviewed %d", r.notReviewed)
+	}
+	return s
+}
+
 func cleanupForks(cmd *cobra.Command, _ []string) error {
 	// retrieve the context set in the main function
 	ctx := cmd.Context()
 
-	// Get flags
-	force, err := cmd.Flags().GetBool("force")
-	if err != nil {
-		return err
-	}
-	skipConfirmation, err := cmd.Flags().GetBool("skip-confirmation")
-	if err != nil {
-		return err
-	}
-	order, err := cmd.Flags().GetString("sort")
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(sortOrders, order) {
-		return fmt.Errorf("unknown sort order %q, use one of: %s", order, strings.Join(sortOrders, ", "))
-	}
-	reverse, err := cmd.Flags().GetBool("reverse")
+	opts, err := parseOptions(cmd)
 	if err != nil {
 		return err
 	}
@@ -71,70 +96,29 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 	}
 
 	color.New(color.FgCyan, color.Bold).Printf("📦 Found %d forks\n", len(forks))
-	sortForks(forks, reposWithPRs, order)
-	if reverse {
+	sortForks(forks, reposWithPRs, opts.order)
+	if opts.reverse {
 		slices.Reverse(forks)
 	}
 
 	color.New(color.FgYellow).Println("⚠️  Deletion is permanent and checks can miss things. Use at your own risk.")
 
 	input := newScanner(cmd.InOrStdin())
-	var safeToDelete []string // collected with --force, deleted after confirmation
-	var deleted, failed, notReviewed int
-	for i, fork := range forks {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		open, closed, merged := splitByState(reposWithPRs[fork.NameWithOwner])
-		printFork(ctx, fmt.Sprintf("%d/%d", i+1, len(forks)), fork, open, closed, merged)
-
-		if force {
-			if reasons := reasonsToKeep(ctx, fork, open); len(reasons) > 0 {
-				printReasons(reasons)
-				color.New(color.FgBlue).Printf("🛡️  Keeping %s\n", fork.NameWithOwner)
-			} else {
-				safeToDelete = append(safeToDelete, fork.NameWithOwner)
-			}
-			continue
-		}
-
-		confirmed, err := confirmDelete(ctx, input, fork, open, skipConfirmation)
-		if errors.Is(err, errQuit) {
-			notReviewed = len(forks) - i
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("error reading input: %w", err)
-		}
-		if !confirmed {
-			color.New(color.FgBlue).Printf("⏭️  Skipping %s...\n", fork.NameWithOwner)
-			continue
-		}
-		if deleteRepo(ctx, fork.NameWithOwner) {
-			deleted++
-		} else {
-			failed++
-		}
+	var res result
+	if opts.force {
+		res, err = forceForks(ctx, input, forks, reposWithPRs)
+	} else {
+		res, err = reviewForks(ctx, input, forks, reposWithPRs, opts.skipConfirmation)
 	}
-
-	if force {
-		if deleted, failed, err = deleteAll(ctx, input, safeToDelete); err != nil {
-			return err
-		}
+	if err != nil {
+		return err
 	}
 	// Ctrl+C during the last deletion must not look like success
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	fmt.Println()
-	summary := fmt.Sprintf("Deleted %d, skipped %d", deleted, len(forks)-deleted-failed-notReviewed)
-	if failed > 0 {
-		summary += fmt.Sprintf(", failed %d", failed)
-	}
-	if notReviewed > 0 {
-		summary += fmt.Sprintf(", not reviewed %d", notReviewed)
-	}
-	color.New(color.FgCyan, color.Bold).Printf("✨ Process complete! %s.\n", summary)
+	color.New(color.FgCyan, color.Bold).Printf("✨ Process complete! %s.\n", res.summary(len(forks)))
 
 	return nil
 }
