@@ -1,10 +1,16 @@
 package main
 
+// Owner is the account that owns a repository.
 type Owner struct {
-	ID    string `json:"id"`
 	Login string `json:"login"`
 }
 
+// Branch is a Git branch of a repository.
+type Branch struct {
+	Name string `json:"name"`
+}
+
+// Repo is a forked repository.
 type Repo struct {
 	Owner            Owner  `json:"owner"`
 	NameWithOwner    string `json:"nameWithOwner"`
@@ -13,30 +19,22 @@ type Repo struct {
 	UpdatedAt        string `json:"updatedAt"`
 	Parent           struct {
 		NameWithOwner    string `json:"nameWithOwner"`
-		DefaultBranchRef struct {
-			Name   string `json:"name"`
-			Target struct {
-				Oid string `json:"oid"`
-			} `json:"target"`
-		} `json:"defaultBranchRef"`
+		DefaultBranchRef Branch `json:"defaultBranchRef"`
 	} `json:"parent"`
-	DefaultBranchRef struct {
-		Name   string `json:"name"`
-		Target struct {
-			Oid string `json:"oid"`
-		} `json:"target"`
-	} `json:"defaultBranchRef"`
+	DefaultBranchRef Branch `json:"defaultBranchRef"`
 }
 
+// PullRequestInfo is an open pull request authored by the viewer.
 type PullRequestInfo struct {
 	HeadRepository struct {
 		NameWithOwner string `json:"nameWithOwner"`
 	} `json:"headRepository"`
 	Number int    `json:"number"`
 	Title  string `json:"title"`
-	Url    string `json:"url"`
+	URL    string `json:"url"`
 }
 
+// CommitComparison is how far a fork's default branch is from its parent's.
 type CommitComparison struct {
 	AheadBy  int `json:"ahead_by"`
 	BehindBy int `json:"behind_by"`

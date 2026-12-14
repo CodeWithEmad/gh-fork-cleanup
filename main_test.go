@@ -121,3 +121,21 @@ func TestForksWithoutAdminAreNotOffered(t *testing.T) {
 		t.Errorf("deleted %v, want %v", got, want)
 	}
 }
+
+func TestOpenInBrowserAsksAgain(t *testing.T) {
+	var opened []string
+	real := openURL
+	t.Cleanup(func() { openURL = real })
+	openURL = func(_ context.Context, url string) error {
+		opened = append(opened, url)
+		return nil
+	}
+
+	got := cleanup(t, noPRs, []string{page("", fork("me/a", "ADMIN"))}, "o\ny\n")
+	if want := []string{"me/a"}; !slices.Equal(got, want) {
+		t.Errorf("deleted %v, want %v", got, want)
+	}
+	if want := []string{"https://github.com/me/a"}; !slices.Equal(opened, want) {
+		t.Errorf("opened %v, want %v", opened, want)
+	}
+}

@@ -13,42 +13,27 @@ type scanner struct {
 }
 
 func newScanner(r io.Reader) *scanner {
-	return &scanner{
-		Scanner: bufio.NewScanner(r),
-	}
+	return &scanner{Scanner: bufio.NewScanner(r)}
 }
 
-// Read reads input from the scanner, respecting the provided context.
+// Read reads the next line, respecting the provided context.
 // It returns an error if the context is canceled or if there is an error scanning the input.
 func (s *scanner) Read(ctx context.Context) error {
-	scanned := make(chan struct{})
-	errChan := make(chan error)
-	defer func() {
-		// clean up channels when done
-		close(errChan)
-		close(scanned)
-	}()
-
-	// because bufio.Scanner does not support context cancellation directly,
-	// we run the scanning in a goroutine and use channels to communicate completion or errors.
+	// bufio.Scanner cannot be canceled, so scan in a goroutine. The channel is
+	// buffered so the goroutine can finish even if nobody is waiting anymore.
+	scanned := make(chan error, 1)
 	go func() {
 		s.Scan()
-		err := s.Err()
-		if err != nil {
-			errChan <- fmt.Errorf("error scanning input: %v", err)
-			return
-		}
-		// this will signal that scanning is done
-		scanned <- struct{}{}
+		scanned <- s.Err()
 	}()
 
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case err := <-errChan:
-		return err
-	case <-scanned:
-		// Successfully scanned input
+	case err := <-scanned:
+		if err != nil {
+			return fmt.Errorf("error scanning input: %w", err)
+		}
 		return nil
 	}
 }

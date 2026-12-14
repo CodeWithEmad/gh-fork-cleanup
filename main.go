@@ -16,24 +16,52 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ghExec runs the gh CLI. Tests replace it with a fake.
-var ghExec = gh.ExecContext
+// ghExec runs the gh CLI and openURL opens a web page. Tests replace them with fakes.
+var (
+	ghExec  = gh.ExecContext
+	openURL = func(ctx context.Context, url string) error {
+		return exec.CommandContext(ctx, "xdg-open", url).Run()
+	}
+)
 
-func showSpinner(ctx context.Context, done chan bool) {
-	spinner := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-	i := 0
-	for {
-		select {
-		case <-ctx.Done():
-			fmt.Print("\r") // Clear the spinner
-			return
-		case <-done:
-			fmt.Print("\r") // Clear the spinner
-			return
-		case <-time.After(100 * time.Millisecond):
-			fmt.Printf("\r%s Fetching forks", spinner[i])
-			i = (i + 1) % len(spinner)
+// ghJSON runs gh and decodes its JSON output into v.
+func ghJSON(ctx context.Context, v any, args ...string) error {
+	stdout, stderr, err := ghExec(ctx, args...)
+	if err != nil {
+		return fmt.Errorf("%w\nOutput: %s", err, stderr.String())
+	}
+	if err := json.Unmarshal(stdout.Bytes(), v); err != nil {
+		return fmt.Errorf("parsing gh response: %w", err)
+	}
+	return nil
+}
+
+// startSpinner animates a spinner until the returned function is called.
+// It is safe to call that function more than once.
+func startSpinner(ctx context.Context) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	stopped := make(chan struct{})
+
+	go func() {
+		defer close(stopped)
+		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+
+		for i := 0; ; i++ {
+			select {
+			case <-ctx.Done():
+				fmt.Print("\r") // Clear the spinner
+				return
+			case <-ticker.C:
+				fmt.Printf("\r%s Fetching forks", frames[i%len(frames)])
+			}
 		}
+	}()
+
+	return func() {
+		cancel()
+		<-stopped
 	}
 }
 
@@ -56,13 +84,7 @@ func getReposWithOpenPRs(ctx context.Context) (map[string][]PullRequestInfo, err
 		}
 	`
 
-	stdout, stderr, err := ghExec(ctx, "api", "graphql", "-f", fmt.Sprintf("query=%s", query))
-	if err != nil {
-		return nil, fmt.Errorf("error fetching open PRs: %v\nOutput: %s", err, stderr.String())
-	}
-
-	// Parse the GraphQL response
-	type Response struct {
+	var resp struct {
 		Data struct {
 			Viewer struct {
 				PullRequests struct {
@@ -71,25 +93,15 @@ func getReposWithOpenPRs(ctx context.Context) (map[string][]PullRequestInfo, err
 			} `json:"viewer"`
 		} `json:"data"`
 	}
-
-	var resp Response
-	if err := json.Unmarshal(stdout.Bytes(), &resp); err != nil {
-		return nil, fmt.Errorf("error parsing GraphQL response: %v", err)
+	if err := ghJSON(ctx, &resp, "api", "graphql", "-f", "query="+query); err != nil {
+		return nil, fmt.Errorf("error fetching open PRs: %w", err)
 	}
 
-	// Create a map of repos with open PRs and their info
+	// Map repositories to their open PRs
 	reposWithPRs := make(map[string][]PullRequestInfo)
-	for _, node := range resp.Data.Viewer.PullRequests.Nodes {
-		if node.HeadRepository.NameWithOwner != "" {
-			reposWithPRs[node.HeadRepository.NameWithOwner] = append(
-				reposWithPRs[node.HeadRepository.NameWithOwner],
-				PullRequestInfo{
-					HeadRepository: node.HeadRepository,
-					Number:         node.Number,
-					Title:          node.Title,
-					Url:            node.Url,
-				},
-			)
+	for _, pr := range resp.Data.Viewer.PullRequests.Nodes {
+		if name := pr.HeadRepository.NameWithOwner; name != "" {
+			reposWithPRs[name] = append(reposWithPRs[name], pr)
 		}
 	}
 
@@ -109,22 +121,15 @@ func getForks(ctx context.Context) ([]Repo, error) {
 						viewerPermission
 						owner {
 							login
-							id
 						}
 						parent {
 							nameWithOwner
 							defaultBranchRef {
 								name
-								target {
-									oid
-								}
 							}
 						}
 						defaultBranchRef {
 							name
-							target {
-								oid
-							}
 						}
 					}
 					pageInfo {
@@ -138,22 +143,14 @@ func getForks(ctx context.Context) ([]Repo, error) {
 
 	var forks []Repo
 	var cursor string
-	hasNextPage := true
 
-	for hasNextPage {
-		// Build the command with the cursor
-		args := []string{"api", "graphql", "-f", fmt.Sprintf("query=%s", query)}
+	for {
+		args := []string{"api", "graphql", "-f", "query=" + query}
 		if cursor != "" {
-			args = append(args, "-f", fmt.Sprintf("after=%s", cursor))
+			args = append(args, "-f", "after="+cursor)
 		}
 
-		stdout, stderr, err := ghExec(ctx, args...)
-		if err != nil {
-			return nil, fmt.Errorf("error fetching forks: %v\nOutput: %s", err, stderr.String())
-		}
-
-		// Parse the GraphQL response
-		type Response struct {
+		var resp struct {
 			Data struct {
 				Viewer struct {
 					Repositories struct {
@@ -166,28 +163,24 @@ func getForks(ctx context.Context) ([]Repo, error) {
 				} `json:"viewer"`
 			} `json:"data"`
 		}
-
-		var resp Response
-		if err := json.Unmarshal(stdout.Bytes(), &resp); err != nil {
-			return nil, fmt.Errorf("error parsing GraphQL response: %v", err)
+		if err := ghJSON(ctx, &resp, args...); err != nil {
+			return nil, fmt.Errorf("error fetching forks: %w", err)
 		}
 
 		// Append the forks from this page. GitHub also lists repositories where
 		// the viewer is only a collaborator; those are not theirs to delete.
-		for _, repo := range resp.Data.Viewer.Repositories.Nodes {
+		page := resp.Data.Viewer.Repositories
+		for _, repo := range page.Nodes {
 			if repo.ViewerPermission == "ADMIN" {
 				forks = append(forks, repo)
 			}
 		}
 
-		// Update pagination info
-		hasNextPage = resp.Data.Viewer.Repositories.PageInfo.HasNextPage
-		if hasNextPage {
-			cursor = resp.Data.Viewer.Repositories.PageInfo.EndCursor
+		if !page.PageInfo.HasNextPage {
+			return forks, nil
 		}
+		cursor = page.PageInfo.EndCursor
 	}
-
-	return forks, nil
 }
 
 func getCommitComparison(ctx context.Context, fork Repo) (*CommitComparison, error) {
@@ -196,22 +189,14 @@ func getCommitComparison(ctx context.Context, fork Repo) (*CommitComparison, err
 	}
 
 	// Use gh api to get the comparison between the fork and its parent
-	stdout, stderr, err := ghExec(ctx,
-		"api",
-		fmt.Sprintf("repos/%s/compare/%s...%s:%s",
-			fork.Parent.NameWithOwner,
-			fork.Parent.DefaultBranchRef.Name,
-			fork.Owner.Login,
-			fork.DefaultBranchRef.Name,
-		),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("error comparing repositories: %w\nOutput: %s", err, stderr.String())
-	}
-
 	var comparison CommitComparison
-	if err := json.Unmarshal(stdout.Bytes(), &comparison); err != nil {
-		return nil, fmt.Errorf("error parsing comparison response: %w", err)
+	if err := ghJSON(ctx, &comparison, "api", fmt.Sprintf("repos/%s/compare/%s...%s:%s",
+		fork.Parent.NameWithOwner,
+		fork.Parent.DefaultBranchRef.Name,
+		fork.Owner.Login,
+		fork.DefaultBranchRef.Name,
+	)); err != nil {
+		return nil, fmt.Errorf("error comparing repositories: %w", err)
 	}
 
 	return &comparison, nil
@@ -234,17 +219,22 @@ func init() {
 	rootCmd.Flags().BoolP("help", "h", false, "Show help for the fork-cleanup extension")
 }
 
-func cleanupForks(cmd *cobra.Command, args []string) error {
+func cleanupForks(cmd *cobra.Command, _ []string) error {
 	// retrieve the context set in the main function
 	ctx := cmd.Context()
 
-	// Start spinner
-	done := make(chan bool)
-	go showSpinner(ctx, done)
-
 	// Get flags
-	force, _ := cmd.Flags().GetBool("force")
-	skipConfirmation, _ := cmd.Flags().GetBool("skip-confirmation")
+	force, err := cmd.Flags().GetBool("force")
+	if err != nil {
+		return err
+	}
+	skipConfirmation, err := cmd.Flags().GetBool("skip-confirmation")
+	if err != nil {
+		return err
+	}
+
+	stopSpinner := startSpinner(ctx)
+	defer stopSpinner()
 
 	// Get all repos with open PRs
 	color.New(color.FgBlue).Println("Fetching repositories with open pull requests...")
@@ -258,9 +248,7 @@ func cleanupForks(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-
-	// Stop spinner
-	done <- true
+	stopSpinner()
 
 	if len(forks) == 0 {
 		fmt.Println("No forked repositories found.")
@@ -268,92 +256,114 @@ func cleanupForks(cmd *cobra.Command, args []string) error {
 	}
 
 	color.New(color.FgCyan, color.Bold).Printf("📦 Found %d forks\n", len(forks))
-	scanner := newScanner(cmd.InOrStdin())
+	input := newScanner(cmd.InOrStdin())
 	for _, fork := range forks {
-		fmt.Print("\n")
-		color.New(color.FgGreen, color.Bold).Printf("📂 Repository: %s\n", fork.NameWithOwner)
-		color.New(color.FgBlue).Printf("   🔄 Forked from: %s\n", fork.Parent.NameWithOwner)
-		if fork.IsArchived {
-			color.New(color.FgRed).Println("   📦 This repository is archived")
-		}
+		prs := reposWithPRs[fork.NameWithOwner]
+		printFork(ctx, fork, prs)
 
-		// Show commit comparison information
-		if comparison, err := getCommitComparison(ctx, fork); err == nil {
-			if comparison.AheadBy > 0 || comparison.BehindBy > 0 {
-				color.New(color.FgBlue).Printf("   📊 Commits: %d ahead, %d behind\n",
-					comparison.AheadBy,
-					comparison.BehindBy,
-				)
-			}
-		}
-
-		// Show PR information upfront
-		if prs, hasPRs := reposWithPRs[fork.NameWithOwner]; hasPRs {
-			color.New(color.FgRed).Printf("   ⚠️ Has %d open pull request(s):\n", len(prs))
-			for _, pr := range prs {
-				color.New(color.FgYellow).Printf("      #%d: %s\n", pr.Number, pr.Title)
-				color.New(color.FgBlue).Printf("      URL: %s\n", pr.Url)
-			}
-		}
-		color.New(color.FgYellow).Printf("   📅 Last updated: %s\n", fork.UpdatedAt)
 		if !force {
-			color.New(color.FgMagenta).Print("❔ Delete this repository? (y/n/o to open in browser, default n): ")
-			err := scanner.Read(ctx)
+			// Forks with open PRs need a second confirmation unless it is skipped
+			confirmed, err := confirmDelete(ctx, input, fork.NameWithOwner, len(prs) > 0 && !skipConfirmation)
 			if err != nil {
-				return fmt.Errorf("error reading input: %v", err)
+				return fmt.Errorf("error reading input: %w", err)
 			}
-
-			answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
-
-			if answer == "o" {
-				repoURL := fmt.Sprintf("https://github.com/%s", fork.NameWithOwner)
-				openCmd := exec.CommandContext(ctx, "xdg-open", repoURL)
-				if err := openCmd.Run(); err != nil {
-					// this is a non-fatal error, just print a message
-					// no need to stop the program
-					fmt.Fprintf(os.Stderr, "Error opening URL: %v\n", err)
-				}
-				// Ask again after opening the URL
-				color.New(color.FgMagenta).Print("❔ Delete this repository? (y/n, default n): ")
-				err := scanner.Read(ctx)
-				if err != nil {
-					return fmt.Errorf("error reading input: %v", err)
-				}
-				answer = strings.ToLower(strings.TrimSpace(scanner.Text()))
-			}
-
-			if answer != "y" {
+			if !confirmed {
 				color.New(color.FgBlue).Printf("⏭️  Skipping %s...\n", fork.NameWithOwner)
 				continue
 			}
-
-			// Double confirm if there are open PRs and skip-confirmation is not set
-			if _, hasPRs := reposWithPRs[fork.NameWithOwner]; hasPRs && !skipConfirmation {
-				color.New(color.FgRed, color.Bold).Print("❗ This fork has open PRs. Are you ABSOLUTELY sure you want to delete it? (yes/N): ")
-				err := scanner.Read(ctx)
-				if err != nil {
-					return fmt.Errorf("error reading input: %v", err)
-				}
-				confirm := strings.ToLower(strings.TrimSpace(scanner.Text()))
-				if confirm != "yes" {
-					color.New(color.FgBlue).Printf("⏭️  Skipping %s...\n", fork.NameWithOwner)
-					continue
-				}
-			}
 		}
 
-		color.New(color.FgRed).Printf("🗑️  Deleting %s...\n", fork.NameWithOwner)
-		stdout, stderr, err := ghExec(ctx, "repo", "delete", fork.NameWithOwner, "--yes")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error deleting %s: %v %s\n", fork.NameWithOwner, err, stderr.String())
-		} else {
-			color.New(color.FgGreen).Printf("✅ Successfully deleted %s.\n", stdout.String())
-		}
+		deleteRepo(ctx, fork.NameWithOwner)
 	}
 	fmt.Println()
 	color.New(color.FgCyan, color.Bold).Println("✨ Process complete!")
 
 	return nil
+}
+
+// printFork shows what the user needs to know before deciding about a fork.
+func printFork(ctx context.Context, fork Repo, prs []PullRequestInfo) {
+	fmt.Print("\n")
+	color.New(color.FgGreen, color.Bold).Printf("📂 Repository: %s\n", fork.NameWithOwner)
+	color.New(color.FgBlue).Printf("   🔄 Forked from: %s\n", fork.Parent.NameWithOwner)
+	if fork.IsArchived {
+		color.New(color.FgRed).Println("   📦 This repository is archived")
+	}
+
+	// Show commit comparison information
+	if comparison, err := getCommitComparison(ctx, fork); err == nil {
+		if comparison.AheadBy > 0 || comparison.BehindBy > 0 {
+			color.New(color.FgBlue).Printf("   📊 Commits: %d ahead, %d behind\n",
+				comparison.AheadBy,
+				comparison.BehindBy,
+			)
+		}
+	}
+
+	// Show PR information upfront
+	if len(prs) > 0 {
+		color.New(color.FgRed).Printf("   ⚠️ Has %d open pull request(s):\n", len(prs))
+		for _, pr := range prs {
+			color.New(color.FgYellow).Printf("      #%d: %s\n", pr.Number, pr.Title)
+			color.New(color.FgBlue).Printf("      URL: %s\n", pr.URL)
+		}
+	}
+	color.New(color.FgYellow).Printf("   📅 Last updated: %s\n", fork.UpdatedAt)
+}
+
+// ask prints a prompt and returns the answer, trimmed and lowercased.
+func ask(ctx context.Context, input *scanner, style *color.Color, prompt string) (string, error) {
+	style.Print(prompt)
+	if err := input.Read(ctx); err != nil {
+		return "", err
+	}
+	return strings.ToLower(strings.TrimSpace(input.Text())), nil
+}
+
+// confirmDelete asks whether to delete repo. Anything but an explicit
+// confirmation means no. With needsYes, the user must also type "yes".
+func confirmDelete(ctx context.Context, input *scanner, repo string, needsYes bool) (bool, error) {
+	magenta := color.New(color.FgMagenta)
+
+	answer, err := ask(ctx, input, magenta, "❔ Delete this repository? (y/n/o to open in browser, default n): ")
+	if err != nil {
+		return false, err
+	}
+
+	if answer == "o" {
+		if err := openURL(ctx, "https://github.com/"+repo); err != nil {
+			// this is a non-fatal error, just print a message
+			// no need to stop the program
+			fmt.Fprintf(os.Stderr, "Error opening URL: %v\n", err)
+		}
+		// Ask again after opening the URL
+		answer, err = ask(ctx, input, magenta, "❔ Delete this repository? (y/n, default n): ")
+		if err != nil {
+			return false, err
+		}
+	}
+
+	if answer != "y" {
+		return false, nil
+	}
+	if !needsYes {
+		return true, nil
+	}
+
+	answer, err = ask(ctx, input, color.New(color.FgRed, color.Bold),
+		"❗ This fork has open PRs. Are you ABSOLUTELY sure you want to delete it? (yes/N): ")
+	return answer == "yes", err
+}
+
+// deleteRepo deletes a repository. A failure is reported and does not stop the run.
+func deleteRepo(ctx context.Context, repo string) {
+	color.New(color.FgRed).Printf("🗑️  Deleting %s...\n", repo)
+	stdout, stderr, err := ghExec(ctx, "repo", "delete", repo, "--yes")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error deleting %s: %v %s\n", repo, err, stderr.String())
+		return
+	}
+	color.New(color.FgGreen).Printf("✅ Successfully deleted %s.\n", stdout.String())
 }
 
 // run executes the root command and handles context cancellation.
@@ -381,6 +391,5 @@ func run(ctx context.Context) int {
 }
 
 func main() {
-	ctx := context.Background()
-	os.Exit(run(ctx))
+	os.Exit(run(context.Background()))
 }
