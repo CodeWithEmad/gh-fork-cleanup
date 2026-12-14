@@ -16,6 +16,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// ghExec runs the gh CLI. Tests replace it with a fake.
+var ghExec = gh.ExecContext
+
 func showSpinner(ctx context.Context, done chan bool) {
 	spinner := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	i := 0
@@ -53,7 +56,7 @@ func getReposWithOpenPRs(ctx context.Context) (map[string][]PullRequestInfo, err
 		}
 	`
 
-	stdout, stderr, err := gh.ExecContext(ctx, "api", "graphql", "-f", fmt.Sprintf("query=%s", query))
+	stdout, stderr, err := ghExec(ctx, "api", "graphql", "-f", fmt.Sprintf("query=%s", query))
 	if err != nil {
 		return nil, fmt.Errorf("error fetching open PRs: %v\nOutput: %s", err, stderr.String())
 	}
@@ -143,7 +146,7 @@ func getForks(ctx context.Context) ([]Repo, error) {
 			args = append(args, "-f", fmt.Sprintf("after=%s", cursor))
 		}
 
-		stdout, stderr, err := gh.ExecContext(ctx, args...)
+		stdout, stderr, err := ghExec(ctx, args...)
 		if err != nil {
 			return nil, fmt.Errorf("error fetching forks: %v\nOutput: %s", err, stderr.String())
 		}
@@ -187,7 +190,7 @@ func getCommitComparison(ctx context.Context, fork Repo) (*CommitComparison, err
 	}
 
 	// Use gh api to get the comparison between the fork and its parent
-	stdout, stderr, err := gh.ExecContext(ctx,
+	stdout, stderr, err := ghExec(ctx,
 		"api",
 		fmt.Sprintf("repos/%s/compare/%s...%s:%s",
 			fork.Parent.NameWithOwner,
@@ -259,7 +262,7 @@ func cleanupForks(cmd *cobra.Command, args []string) error {
 	}
 
 	color.New(color.FgCyan, color.Bold).Printf("📦 Found %d forks\n", len(forks))
-	scanner := newScanner(os.Stdin)
+	scanner := newScanner(cmd.InOrStdin())
 	for _, fork := range forks {
 		fmt.Print("\n")
 		color.New(color.FgGreen, color.Bold).Printf("📂 Repository: %s\n", fork.NameWithOwner)
@@ -334,7 +337,7 @@ func cleanupForks(cmd *cobra.Command, args []string) error {
 		}
 
 		color.New(color.FgRed).Printf("🗑️  Deleting %s...\n", fork.NameWithOwner)
-		stdout, stderr, err := gh.ExecContext(ctx, "repo", "delete", fork.NameWithOwner, "--yes")
+		stdout, stderr, err := ghExec(ctx, "repo", "delete", fork.NameWithOwner, "--yes")
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error deleting %s: %v %s\n", fork.NameWithOwner, err, stderr.String())
 		} else {
