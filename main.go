@@ -204,6 +204,12 @@ func getCommitComparison(ctx context.Context, fork Repo) (*CommitComparison, err
 
 // compareWithParent compares a branch of the fork against a branch of its parent.
 func compareWithParent(ctx context.Context, fork Repo, base, head string) (*CommitComparison, error) {
+	// With the same owner on both sides, "owner:branch" names the parent's own
+	// branch and would always report nothing ahead.
+	if owner, _, _ := strings.Cut(fork.Parent.NameWithOwner, "/"); strings.EqualFold(owner, fork.Owner.Login) {
+		return nil, errors.New("cannot compare a fork with a parent owned by the same account")
+	}
+
 	var comparison CommitComparison
 	if err := ghJSON(ctx, &comparison, "api", fmt.Sprintf("repos/%s/compare/%s...%s:%s",
 		fork.Parent.NameWithOwner,
@@ -325,6 +331,7 @@ func newRootCmd() *cobra.Command {
 		Long: `A CLI tool to help you clean up your GitHub forks.
 It shows you all your forks, highlighting those that haven't been updated recently
 and asks before deleting each one, with an extra confirmation when you could lose work.`,
+		Args:          cobra.NoArgs,
 		RunE:          cleanupForks,
 		SilenceUsage:  true, // Don't show usage on error
 		SilenceErrors: true, // Disable cobra error handling. Errors are handled in the main function, we skip some of them

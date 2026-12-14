@@ -499,3 +499,27 @@ func TestExitCodes(t *testing.T) {
 		}
 	}
 }
+
+// "owner:branch" would address the parent itself and report nothing ahead.
+func TestSameOwnerAsParentNeedsFullYes(t *testing.T) {
+	f := oneFork()
+	f.forkPages = []string{page("", fork("up/a", "ADMIN"))}
+	f.branches = map[string]string{"up/a": "wip s2", "up/stream": "main s1"}
+	f.run(t, "y\ny\n")
+	if len(f.deleted) != 0 {
+		t.Errorf("deleted %v, want nothing", f.deleted)
+	}
+}
+
+func TestArgumentsAreRejected(t *testing.T) {
+	f := oneFork()
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"--force", "me/a"})
+	real := ghExec
+	t.Cleanup(func() { ghExec = real })
+	ghExec = f.exec(t)
+	cmd.SetIn(strings.NewReader("1\n"))
+	if err := cmd.ExecuteContext(context.Background()); err == nil || len(f.deleted) != 0 {
+		t.Errorf("err %v, deleted %v: want an error and nothing deleted", err, f.deleted)
+	}
+}
