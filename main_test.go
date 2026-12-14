@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/fatih/color"
-	"github.com/spf13/cobra"
 )
 
 func fork(name, permission string) string {
@@ -98,17 +97,14 @@ func (f *fakeGitHub) run(t *testing.T, input string, flags ...string) string {
 	})
 	ghExec, os.Stdout, color.Output, color.NoColor = f.exec(t), out, out, true
 
-	cmd := &cobra.Command{}
-	cmd.Flags().Bool("force", false, "")
-	cmd.Flags().Bool("skip-confirmation", false, "")
+	args := []string{} // not nil, or cobra reads os.Args
 	for _, name := range flags {
-		if err := cmd.Flags().Set(name, "true"); err != nil {
-			t.Fatal(err)
-		}
+		args = append(args, "--"+name)
 	}
-	cmd.SetContext(context.Background())
+	cmd := newRootCmd()
+	cmd.SetArgs(args)
 	cmd.SetIn(strings.NewReader(input))
-	if err := cleanupForks(cmd, nil); err != nil {
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -143,7 +139,10 @@ func TestDeletionPrompts(t *testing.T) {
 		{name: "open PR needs a full yes", prs: prPage("", openPR("me/a")), input: "y\ny\n"},
 		{name: "open PR confirmed", prs: prPage("", openPR("me/a")), input: "y\nyes\n", want: []string{"me/a"}},
 		{name: "skip-confirmation", prs: prPage("", openPR("me/a")), input: "y\n", flags: []string{"skip-confirmation"}, want: []string{"me/a"}},
-		{name: "force", prs: prPage("", openPR("me/a")), flags: []string{"force"}, want: []string{"me/a"}},
+		{name: "force with the count typed", prs: noPRs, input: "1\n", flags: []string{"force"}, want: []string{"me/a"}},
+		{name: "force with closed input", prs: noPRs, flags: []string{"force"}},
+		{name: "force does not accept y", prs: noPRs, input: "y\n", flags: []string{"force"}},
+		{name: "force keeps open PRs", prs: prPage("", openPR("me/a")), input: "1\n", flags: []string{"force"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,7 +164,7 @@ func TestAllPagesAreOffered(t *testing.T) {
 // Issue #26: GitHub also lists forks where the viewer is only a collaborator.
 func TestForksWithoutAdminAreNotOffered(t *testing.T) {
 	pages := []string{page("", fork("friend/a", "WRITE"), fork("me/b", "ADMIN"), fork("org/c", "ADMIN"))}
-	got := cleanup(t, noPRs, pages, "", "force")
+	got := cleanup(t, noPRs, pages, "2\n", "force")
 	if want := []string{"me/b", "org/c"}; !slices.Equal(got, want) {
 		t.Errorf("deleted %v, want %v", got, want)
 	}
@@ -251,5 +250,26 @@ func TestUnpushedBranchesNeedFullYes(t *testing.T) {
 				t.Errorf("deleted %v, want %v", f.deleted, tt.want)
 			}
 		})
+	}
+}
+
+func TestForceKeepsForksWithUnpushedWork(t *testing.T) {
+	f := &fakeGitHub{
+		prPages:   []string{noPRs},
+		forkPages: []string{page("", fork("me/a", "ADMIN"), fork("me/b", "ADMIN"))},
+		branches:  map[string]string{"me/a": "wip s2", "up/stream": "main s1"},
+		ahead:     map[string]int{"me:wip": 1},
+	}
+	f.run(t, "1\n", "force")
+	if want := []string{"me/b"}; !slices.Equal(f.deleted, want) {
+		t.Errorf("deleted %v, want %v", f.deleted, want)
+	}
+}
+
+func TestForceAndSkipConfirmationAreExclusive(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"--force", "--skip-confirmation"})
+	if err := cmd.ExecuteContext(context.Background()); err == nil {
+		t.Error("want an error when both flags are set")
 	}
 }

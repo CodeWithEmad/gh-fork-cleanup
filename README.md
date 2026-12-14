@@ -36,12 +36,12 @@ gh extension install CodeWithEmad/gh-fork-cleanup
 Simply run:
 
 ```bash
-gh fork-cleanup [--force|-f] [--skip-confirmation|-s]
+gh fork-cleanup [--force|-f | --skip-confirmation|-s]
 ```
 
 Options:
 
-- `--force, -f`: It will automatically delete all forks. Be careful when using this option.
+- `--force, -f`: Delete all forks that have no open pull request and no unpushed commit on any branch. They are listed first, and you confirm by typing how many there are. Cannot be combined with `--skip-confirmation`.
 - `--skip-confirmation, -s`: Skip the extra confirmation step for forks with open pull requests or unpushed commits.
 
 The extension will:

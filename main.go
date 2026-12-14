@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -290,21 +291,22 @@ func reasonsToKeep(ctx context.Context, fork Repo, openPRs []PullRequestInfo) []
 	return append(reasons, unpushed...)
 }
 
-var rootCmd = &cobra.Command{
-	Use:   "gh fork-cleanup",
-	Short: "Clean up your GitHub forks",
-	Long: `A CLI tool to help you clean up your GitHub forks.
+func newRootCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "gh fork-cleanup",
+		Short: "Clean up your GitHub forks",
+		Long: `A CLI tool to help you clean up your GitHub forks.
 It shows you all your forks, highlighting those that haven't been updated recently
 and allows you to delete them if they don't have any open pull requests.`,
-	RunE:          cleanupForks,
-	SilenceUsage:  true, // Don't show usage on error
-	SilenceErrors: true, // Disable cobra error handling. Errors are handled in the main function, we skip some of them
-}
-
-func init() {
-	rootCmd.Flags().BoolP("skip-confirmation", "s", false, "Skip the extra confirmation for forks with open pull requests or unpushed commits")
-	rootCmd.Flags().BoolP("force", "f", false, "It will automatically delete all forks. Be careful when using this option.")
-	rootCmd.Flags().BoolP("help", "h", false, "Show help for the fork-cleanup extension")
+		RunE:          cleanupForks,
+		SilenceUsage:  true, // Don't show usage on error
+		SilenceErrors: true, // Disable cobra error handling. Errors are handled in the main function, we skip some of them
+	}
+	cmd.Flags().BoolP("skip-confirmation", "s", false, "Skip the extra confirmation for forks with open pull requests or unpushed commits")
+	cmd.Flags().BoolP("force", "f", false, "Delete all forks without open pull requests or unpushed commits, after one confirmation")
+	cmd.Flags().BoolP("help", "h", false, "Show help for the fork-cleanup extension")
+	cmd.MarkFlagsMutuallyExclusive("force", "skip-confirmation")
+	return cmd
 }
 
 func cleanupForks(cmd *cobra.Command, _ []string) error {
@@ -345,27 +347,83 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 
 	color.New(color.FgCyan, color.Bold).Printf("📦 Found %d forks\n", len(forks))
 	input := newScanner(cmd.InOrStdin())
+	var safeToDelete []string // collected with --force, deleted after confirmation
 	for _, fork := range forks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		prs := reposWithPRs[fork.NameWithOwner]
 		printFork(ctx, fork, prs)
 
-		if !force {
-			confirmed, err := confirmDelete(ctx, input, fork, prs, skipConfirmation)
-			if err != nil {
-				return fmt.Errorf("error reading input: %w", err)
+		if force {
+			if reasons := reasonsToKeep(ctx, fork, prs); len(reasons) > 0 {
+				printReasons(reasons)
+				color.New(color.FgBlue).Printf("🛡️  Keeping %s\n", fork.NameWithOwner)
+			} else {
+				safeToDelete = append(safeToDelete, fork.NameWithOwner)
 			}
-			if !confirmed {
-				color.New(color.FgBlue).Printf("⏭️  Skipping %s...\n", fork.NameWithOwner)
-				continue
-			}
+			continue
 		}
 
+		confirmed, err := confirmDelete(ctx, input, fork, prs, skipConfirmation)
+		if err != nil {
+			return fmt.Errorf("error reading input: %w", err)
+		}
+		if !confirmed {
+			color.New(color.FgBlue).Printf("⏭️  Skipping %s...\n", fork.NameWithOwner)
+			continue
+		}
 		deleteRepo(ctx, fork.NameWithOwner)
+	}
+
+	if force {
+		if err := deleteAll(ctx, input, safeToDelete); err != nil {
+			return err
+		}
 	}
 	fmt.Println()
 	color.New(color.FgCyan, color.Bold).Println("✨ Process complete!")
 
 	return nil
+}
+
+// deleteAll lists repos and deletes them once the user types how many there are.
+func deleteAll(ctx context.Context, input *scanner, repos []string) error {
+	fmt.Println()
+	if len(repos) == 0 {
+		fmt.Println("No fork can be deleted without risk of losing work.")
+		return nil
+	}
+
+	red := color.New(color.FgRed, color.Bold)
+	red.Printf("You are about to delete %d repositories:\n", len(repos))
+	for _, repo := range repos {
+		fmt.Printf("   %s\n", repo)
+	}
+
+	answer, err := ask(ctx, input, red, fmt.Sprintf("❗ Type %d to delete them, anything else cancels: ", len(repos)))
+	if err != nil {
+		return fmt.Errorf("error reading input: %w", err)
+	}
+	if answer != strconv.Itoa(len(repos)) {
+		color.New(color.FgBlue).Println("Cancelled. Nothing was deleted.")
+		return nil
+	}
+
+	for _, repo := range repos {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		deleteRepo(ctx, repo)
+	}
+	return nil
+}
+
+// printReasons shows what could be lost by deleting a fork.
+func printReasons(reasons []string) {
+	for _, reason := range reasons {
+		color.New(color.FgRed).Printf("   ⚠️  %s\n", reason)
+	}
 }
 
 // printFork shows what the user needs to know before deciding about a fork.
@@ -448,9 +506,7 @@ func confirmDelete(ctx context.Context, input *scanner, fork Repo, openPRs []Pul
 	if len(reasons) == 0 {
 		return true, nil
 	}
-	for _, reason := range reasons {
-		color.New(color.FgRed).Printf("   ⚠️  %s\n", reason)
-	}
+	printReasons(reasons)
 
 	answer, err = ask(ctx, input, color.New(color.FgRed, color.Bold),
 		"❗ You may lose work. Are you ABSOLUTELY sure you want to delete it? (yes/N): ")
@@ -478,7 +534,7 @@ func run(ctx context.Context) int {
 	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt)
 	defer cancel()
 
-	err := rootCmd.ExecuteContext(ctx)
+	err := newRootCmd().ExecuteContext(ctx)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			// handle the CTRL+C case silently
