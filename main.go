@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	cliBrowser "github.com/cli/browser"
 	"github.com/cli/go-gh/v2"
 	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/fatih/color"
@@ -25,7 +26,12 @@ import (
 // ghExec runs the gh CLI and openURL opens a web page. Tests replace them with fakes.
 var (
 	ghExec  = gh.ExecContext
-	openURL = browser.New("", os.Stdout, os.Stderr).Browse
+	openURL = func(url string) error {
+		// Browsers log to the terminal. A nil writer discards that output
+		// without waiting for the browser to exit.
+		cliBrowser.Stdout, cliBrowser.Stderr = nil, nil
+		return browser.New("", nil, nil).Browse(url)
+	}
 )
 
 // ghJSON runs gh and decodes its JSON output into v.

@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
 
+	cliBrowser "github.com/cli/browser"
 	"github.com/fatih/color"
 )
 
@@ -597,6 +600,51 @@ func TestInterruptedDeletionIsReported(t *testing.T) {
 			cmd.SetIn(strings.NewReader(input))
 			if err := cmd.ExecuteContext(ctx); !errors.Is(err, context.Canceled) {
 				t.Errorf("got %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+// Browsers log to the terminal, which would bury the next prompt.
+func TestBrowserOutputIsHidden(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses shell scripts as browsers")
+	}
+	// The two ways a browser is launched: one set by the user, or the system default
+	for _, launcher := range []string{"GH_BROWSER", "xdg-open"} {
+		t.Run(launcher, func(t *testing.T) {
+			dir := t.TempDir()
+			opened := filepath.Join(dir, "opened")
+			script := "#!/bin/sh\necho noise\necho noise >&2\nprintf %s \"$1\" > " + opened + "\n"
+			if err := os.WriteFile(filepath.Join(dir, "xdg-open"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir)
+			t.Setenv("GH_CONFIG_DIR", dir)
+			t.Setenv("BROWSER", "")
+			t.Setenv("GH_BROWSER", "")
+			if launcher == "GH_BROWSER" {
+				t.Setenv("GH_BROWSER", filepath.Join(dir, "xdg-open"))
+			}
+
+			out, err := os.Create(filepath.Join(dir, "terminal"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			realOut, realErr, realCLIOut, realCLIErr := os.Stdout, os.Stderr, cliBrowser.Stdout, cliBrowser.Stderr
+			t.Cleanup(func() {
+				os.Stdout, os.Stderr, cliBrowser.Stdout, cliBrowser.Stderr = realOut, realErr, realCLIOut, realCLIErr
+			})
+			os.Stdout, os.Stderr, cliBrowser.Stdout, cliBrowser.Stderr = out, out, out, out
+
+			if err := openURL("https://github.com/me/a"); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(opened); string(got) != "https://github.com/me/a" {
+				t.Errorf("opened %q", got)
+			}
+			if got, _ := os.ReadFile(out.Name()); len(got) != 0 {
+				t.Errorf("browser output reached the terminal: %q", got)
 			}
 		})
 	}
