@@ -1,5 +1,7 @@
 # GitHub Fork Cleanup
 
+![gh fork-cleanup: a robot gardener pruning dead git branches and keeping the green ones](assets/banner.jpg)
+
 [![test](https://github.com/CodeWithEmad/gh-fork-cleanup/actions/workflows/test.yml/badge.svg)](https://github.com/CodeWithEmad/gh-fork-cleanup/actions/workflows/test.yml)
 [![release](https://img.shields.io/github/v/release/CodeWithEmad/gh-fork-cleanup)](https://github.com/CodeWithEmad/gh-fork-cleanup/releases/latest)
 [![Go version](https://img.shields.io/github/go-mod/go-version/CodeWithEmad/gh-fork-cleanup)](go.mod)
