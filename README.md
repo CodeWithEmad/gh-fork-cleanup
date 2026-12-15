@@ -25,9 +25,10 @@
 - 🔄 Shows commit comparison with parent repository, highlighting commits that exist only in your fork
 - 📦 Identifies archived repositories
 - 📅 Shows last update time for each fork
-- ✨ Interactive yes/no prompts for each repository
+- ✨ Interactive yes/no prompts for each repository, quit any time with `q`
 - 🔒 Asks for confirmation before deleting, using GitHub CLI
-- 🌐 Open fork URLs directly in your browser
+- 🌐 Open a fork in your browser with `o`
+- 📊 Ends with a count of deleted and skipped forks
 
 ## Installation
 
@@ -61,24 +62,13 @@ Options:
 - `--reverse, -r`: Reverse that order. For example, `--sort pushed --reverse` starts with the forks you pushed to longest ago.
 - `--skip-confirmation, -s`: Skip the extra confirmation step for forks with open pull requests or unpushed commits.
 
-The extension will:
-
-1. Show a loading spinner while fetching your forks
-2. Check for any pull requests from your forks
-3. List all your forked repositories with their last update times
-4. Warn you about forks that have open pull requests
-5. Ask if you want to delete each fork
-6. Check every branch of a fork you chose to delete, and ask again if it has commits the parent does not have
-7. Process your choice (delete or skip), or quit with `q`
-8. Show how many forks were deleted and skipped
-
 ## Development
 
 1. Fork and clone the repository
 
     ```bash
     gh repo fork CodeWithEmad/gh-fork-cleanup # or just use Github website
-    git@github.com:YOUR_USERNAME/gh-fork-cleanup.git
+    git clone git@github.com:YOUR_USERNAME/gh-fork-cleanup.git
     ```
 
 2. Make your changes to the code
@@ -97,8 +87,6 @@ The extension will:
 
 The entry point is `main.go`. [`internal/github`](internal/github) talks to GitHub, and
 [`internal/cleanup`](internal/cleanup) holds the command, prompts and output.
-
-and enjoy hacking!
 
 ## Contributing
 

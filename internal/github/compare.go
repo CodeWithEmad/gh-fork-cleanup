@@ -13,7 +13,7 @@ import (
 // Compare reports how far the default branch of fork is from its parent's.
 func Compare(ctx context.Context, fork Repo) (*Comparison, error) {
 	if fork.Parent.NameWithOwner == "" || fork.Parent.DefaultBranchRef.Name == "" || fork.DefaultBranchRef.Name == "" {
-		return nil, fmt.Errorf("missing required repository information")
+		return nil, errors.New("missing required repository information")
 	}
 
 	return compareWithParent(ctx, fork, fork.Parent.DefaultBranchRef.Name, fork.DefaultBranchRef.Name)

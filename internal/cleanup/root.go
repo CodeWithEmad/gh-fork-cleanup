@@ -15,8 +15,7 @@ func newRootCmd() *cobra.Command {
 		Use:   "gh fork-cleanup",
 		Short: "Clean up your GitHub forks",
 		Long: `A CLI tool to help you clean up your GitHub forks.
-It shows you all your forks, highlighting those that haven't been updated recently
-and asks before deleting each one, with an extra confirmation when you could lose work.`,
+It shows you all your forks and asks before deleting each one, with an extra confirmation when you could lose work.`,
 		Args:          cobra.NoArgs,
 		RunE:          cleanupForks,
 		SilenceUsage:  true, // Don't show usage on error
