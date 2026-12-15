@@ -1,0 +1,50 @@
+#!/bin/sh
+# Stand-in for the gh CLI that serves made-up forks, used to record demo.gif.
+# It never talks to GitHub and cannot delete anything. See demo.tape.
+
+case "$1 $2" in
+"api graphql")
+  case "$*" in
+  *"pullRequests("*)
+    cat <<'EOF'
+{"data":{"viewer":{"pullRequests":{"nodes":[
+{"headRepository":{"nameWithOwner":"demo-user/pixel-cache"},"number":42,"state":"OPEN","title":"Add LRU eviction","url":"https://github.com/acme/pixel-cache/pull/42"},
+{"headRepository":{"nameWithOwner":"demo-user/docs-theme"},"number":9,"state":"CLOSED","title":"Try a wider sidebar","url":"https://github.com/acme/docs-theme/pull/9"},
+{"headRepository":{"nameWithOwner":"demo-user/docs-theme"},"number":7,"state":"MERGED","title":"Fix dark mode contrast","url":"https://github.com/acme/docs-theme/pull/7"}
+],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}
+EOF
+    ;;
+  *)
+    cat <<'EOF'
+{"data":{"viewer":{"repositories":{"nodes":[
+{"nameWithOwner":"demo-user/pixel-cache","updatedAt":"2026-12-01T09:30:00Z","pushedAt":"2026-11-28T10:00:00Z","isArchived":false,"viewerPermission":"ADMIN","owner":{"login":"demo-user"},"parent":{"nameWithOwner":"acme/pixel-cache","defaultBranchRef":{"name":"main"}},"defaultBranchRef":{"name":"main"}},
+{"nameWithOwner":"demo-user/tiny-router","updatedAt":"2026-11-20T16:10:00Z","pushedAt":"2026-11-20T16:00:00Z","isArchived":false,"viewerPermission":"ADMIN","owner":{"login":"demo-user"},"parent":{"nameWithOwner":"acme/tiny-router","defaultBranchRef":{"name":"main"}},"defaultBranchRef":{"name":"main"}},
+{"nameWithOwner":"demo-user/docs-theme","updatedAt":"2026-10-05T08:00:00Z","pushedAt":"2026-06-01T12:00:00Z","isArchived":false,"viewerPermission":"ADMIN","owner":{"login":"demo-user"},"parent":{"nameWithOwner":"acme/docs-theme","defaultBranchRef":{"name":"main"}},"defaultBranchRef":{"name":"main"}},
+{"nameWithOwner":"demo-user/yaml-lint","updatedAt":"2026-08-14T19:45:00Z","pushedAt":"2026-08-14T19:40:00Z","isArchived":false,"viewerPermission":"ADMIN","owner":{"login":"demo-user"},"parent":{"nameWithOwner":"acme/yaml-lint","defaultBranchRef":{"name":"main"}},"defaultBranchRef":{"name":"main"}},
+{"nameWithOwner":"demo-user/cli-kit","updatedAt":"2026-03-02T11:20:00Z","pushedAt":"2026-01-10T09:00:00Z","isArchived":false,"viewerPermission":"ADMIN","owner":{"login":"demo-user"},"parent":{"nameWithOwner":"acme/cli-kit","defaultBranchRef":{"name":"main"}},"defaultBranchRef":{"name":"main"}}
+],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}
+EOF
+    ;;
+  esac
+  ;;
+"api --paginate")
+  # "<branch> <head commit>" per line, like the --jq filter in the real call
+  case "$3" in
+  repos/demo-user/yaml-lint/*) printf 'main bbb222\nwip-parser ccc333\n' ;;
+  repos/acme/yaml-lint/*) printf 'main bbb222\n' ;;
+  repos/demo-user/tiny-router/*) printf 'main ddd444\n' ;;
+  *) printf 'main aaa111\n' ;;
+  esac
+  ;;
+"api repos/"*)
+  case "$2" in
+  repos/acme/tiny-router/*) echo '{"ahead_by":2,"behind_by":5}' ;;
+  repos/acme/yaml-lint/*wip-parser) echo '{"ahead_by":3,"behind_by":7}' ;;
+  repos/acme/pixel-cache/*) echo '{"ahead_by":0,"behind_by":12}' ;;
+  repos/acme/docs-theme/*) echo '{"ahead_by":0,"behind_by":3}' ;;
+  *) echo '{"ahead_by":0,"behind_by":7}' ;;
+  esac
+  ;;
+"repo delete") ;; # pretend it worked
+*) echo "fake-gh: unsupported: $*" >&2; exit 1 ;;
+esac

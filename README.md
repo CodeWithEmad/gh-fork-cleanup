@@ -16,7 +16,7 @@
 > Review every fork before you delete it. You are solely responsible for what you delete. The authors
 > are not liable for any lost data or damage, see the [License](LICENSE).
 
-![demo](https://github.com/user-attachments/assets/baed39c4-ee95-4b23-961d-520b233247fc)
+![demo](assets/demo.gif)
 
 ## Features
 
@@ -91,6 +91,10 @@ Options:
     golangci-lint fmt
     golangci-lint run
     ```
+
+To record the demo again, install [VHS](https://github.com/charmbracelet/vhs) and run
+`go build -o gh-fork-cleanup && vhs assets/demo/demo.tape`. It uses made-up forks from
+[`assets/demo/fake-gh`](assets/demo/fake-gh), never your account.
 
 The entry point is `main.go`. [`internal/github`](internal/github) talks to GitHub, and
 [`internal/cleanup`](internal/cleanup) holds the command, prompts and output.
