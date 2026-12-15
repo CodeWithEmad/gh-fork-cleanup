@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
 )
 
@@ -108,11 +109,11 @@ func (f *fakeGitHub) execute(t *testing.T, input io.Reader, flags ...string) (st
 	if err != nil {
 		t.Fatal(err)
 	}
-	realExec, realStdout, realStderr, realColorOutput, realNoColor := ghExec, os.Stdout, os.Stderr, color.Output, color.NoColor
+	realExec, realStdout, realStderr, realColorOutput, realNoColor := github.Exec, os.Stdout, os.Stderr, color.Output, color.NoColor
 	t.Cleanup(func() {
-		ghExec, os.Stdout, os.Stderr, color.Output, color.NoColor = realExec, realStdout, realStderr, realColorOutput, realNoColor
+		github.Exec, os.Stdout, os.Stderr, color.Output, color.NoColor = realExec, realStdout, realStderr, realColorOutput, realNoColor
 	})
-	ghExec, os.Stdout, os.Stderr, color.Output, color.NoColor = f.exec(t), out, out, out, true
+	github.Exec, os.Stdout, os.Stderr, color.Output, color.NoColor = f.exec(t), out, out, out, true
 
 	args := []string{} // not nil, or cobra reads os.Args
 	for _, name := range flags {

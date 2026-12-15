@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	cliBrowser "github.com/cli/browser"
 	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/fatih/color"
@@ -35,7 +36,7 @@ var errQuit = errors.New("quit")
 // confirmDelete asks whether to delete fork. Anything but an explicit
 // confirmation means no. If something could be lost, the user must also type
 // "yes", unless skipConfirmation is set. Answering "q" returns errQuit.
-func confirmDelete(ctx context.Context, input *scanner, fork Repo, openPRs []PullRequestInfo, skipConfirmation bool) (bool, error) {
+func confirmDelete(ctx context.Context, input *scanner, fork github.Repo, openPRs []github.PullRequest, skipConfirmation bool) (bool, error) {
 	repo := fork.NameWithOwner
 	magenta := color.New(color.FgMagenta)
 	askOrQuit := func(style *color.Color, prompt string) (string, error) {

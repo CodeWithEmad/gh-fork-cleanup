@@ -95,7 +95,8 @@ The extension will:
     go test ./...
     ```
 
-The entry point is `main.go`. Everything else lives in [`internal/cleanup`](internal/cleanup).
+The entry point is `main.go`. [`internal/github`](internal/github) talks to GitHub, and
+[`internal/cleanup`](internal/cleanup) holds the command, prompts and output.
 
 and enjoy hacking!
 

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
@@ -81,11 +82,11 @@ func cleanupForks(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	reposWithPRs, err := withSpinner(ctx, "Fetching your pull requests", getPullRequests)
+	reposWithPRs, err := withSpinner(ctx, "Fetching your pull requests", github.PullRequests)
 	if err != nil {
 		return err
 	}
-	forks, err := withSpinner(ctx, "Fetching your forks", getForks)
+	forks, err := withSpinner(ctx, "Fetching your forks", github.Forks)
 	if err != nil {
 		return err
 	}

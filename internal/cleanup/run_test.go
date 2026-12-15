@@ -4,17 +4,19 @@ import (
 	"context"
 	"os"
 	"testing"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 func TestExitCodes(t *testing.T) {
-	realArgs, realExec, realStdout, realStderr := os.Args, ghExec, os.Stdout, os.Stderr
-	t.Cleanup(func() { os.Args, ghExec, os.Stdout, os.Stderr = realArgs, realExec, realStdout, realStderr })
+	realArgs, realExec, realStdout, realStderr := os.Args, github.Exec, os.Stdout, os.Stderr
+	t.Cleanup(func() { os.Args, github.Exec, os.Stdout, os.Stderr = realArgs, realExec, realStdout, realStderr })
 	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer devNull.Close()
-	ghExec, os.Stdout, os.Stderr = (&fakeGitHub{fail: "api"}).exec(t), devNull, devNull
+	github.Exec, os.Stdout, os.Stderr = (&fakeGitHub{fail: "api"}).exec(t), devNull, devNull
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()

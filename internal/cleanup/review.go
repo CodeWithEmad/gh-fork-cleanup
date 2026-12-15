@@ -5,19 +5,20 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
 )
 
 // showFork prints a fork with its position in the list and returns its open
 // pull requests.
-func showFork(ctx context.Context, i, total int, fork Repo, prs []PullRequestInfo) []PullRequestInfo {
+func showFork(ctx context.Context, i, total int, fork github.Repo, prs []github.PullRequest) []github.PullRequest {
 	open, closed, merged := splitByState(prs)
 	printFork(ctx, fmt.Sprintf("%d/%d", i+1, total), fork, open, closed, merged)
 	return open
 }
 
 // reviewForks asks about each fork and deletes the confirmed ones.
-func reviewForks(ctx context.Context, input *scanner, forks []Repo, prs map[string][]PullRequestInfo, skipConfirmation bool) (res result, err error) {
+func reviewForks(ctx context.Context, input *scanner, forks []github.Repo, prs map[string][]github.PullRequest, skipConfirmation bool) (res result, err error) {
 	for i, fork := range forks {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -44,7 +45,7 @@ func reviewForks(ctx context.Context, input *scanner, forks []Repo, prs map[stri
 
 // forceForks keeps every fork with something to lose and deletes the others
 // after a single confirmation.
-func forceForks(ctx context.Context, input *scanner, forks []Repo, prs map[string][]PullRequestInfo) (res result, err error) {
+func forceForks(ctx context.Context, input *scanner, forks []github.Repo, prs map[string][]github.PullRequest) (res result, err error) {
 	var safeToDelete []string
 	for i, fork := range forks {
 		if err := ctx.Err(); err != nil {
@@ -62,4 +63,20 @@ func forceForks(ctx context.Context, input *scanner, forks []Repo, prs map[strin
 
 	res.deleted, res.failed, err = deleteAll(ctx, input, safeToDelete)
 	return res, err
+}
+
+// reasonsToKeep lists what could be lost by deleting fork.
+func reasonsToKeep(ctx context.Context, fork github.Repo, openPRs []github.PullRequest) []string {
+	var reasons []string
+	if len(openPRs) > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d open pull request(s)", len(openPRs)))
+	}
+	unpushed, err := github.UnpushedBranches(ctx, fork)
+	if err != nil {
+		return append(reasons, fmt.Sprintf("could not check for unpushed commits: %v", err))
+	}
+	for _, branch := range unpushed {
+		reasons = append(reasons, fmt.Sprintf("branch %s is %d commit(s) ahead", branch.Name, branch.AheadBy))
+	}
+	return reasons
 }

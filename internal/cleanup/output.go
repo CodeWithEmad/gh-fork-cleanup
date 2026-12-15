@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/cli/go-gh/v2/pkg/term"
 	"github.com/fatih/color"
 )
@@ -63,7 +64,7 @@ func printReasons(reasons []string) {
 }
 
 // printFork shows what the user needs to know before deciding about a fork.
-func printFork(ctx context.Context, position string, fork Repo, open, closed, merged []PullRequestInfo) {
+func printFork(ctx context.Context, position string, fork github.Repo, open, closed, merged []github.PullRequest) {
 	fmt.Print("\n")
 	color.New(color.FgGreen, color.Bold).Printf("📂 Repository (%s): %s\n", position, fork.NameWithOwner)
 	color.New(color.FgBlue).Printf("   🔄 Forked from: %s\n", fork.Parent.NameWithOwner)
@@ -72,7 +73,7 @@ func printFork(ctx context.Context, position string, fork Repo, open, closed, me
 	}
 
 	// Show commit comparison information
-	comparison, err := getCommitComparison(ctx, fork)
+	comparison, err := github.Compare(ctx, fork)
 	switch {
 	case err != nil:
 		color.New(color.FgRed).Println("   ❓ Could not compare commits with the parent repository")
@@ -102,7 +103,7 @@ func printFork(ctx context.Context, position string, fork Repo, open, closed, me
 }
 
 // printPRs lists the newest pull requests of prs.
-func printPRs(prs []PullRequestInfo) {
+func printPRs(prs []github.PullRequest) {
 	const limit = 5
 	for _, pr := range prs[:min(len(prs), limit)] {
 		color.New(color.FgYellow).Printf("      #%d: %s\n", pr.Number, pr.Title)
@@ -111,4 +112,19 @@ func printPRs(prs []PullRequestInfo) {
 	if hidden := len(prs) - limit; hidden > 0 {
 		fmt.Printf("      ...and %d more\n", hidden)
 	}
+}
+
+// splitByState groups pull requests by state. Unknown states count as open.
+func splitByState(prs []github.PullRequest) (open, closed, merged []github.PullRequest) {
+	for _, pr := range prs {
+		switch pr.State {
+		case "CLOSED":
+			closed = append(closed, pr)
+		case "MERGED":
+			merged = append(merged, pr)
+		default:
+			open = append(open, pr)
+		}
+	}
+	return open, closed, merged
 }

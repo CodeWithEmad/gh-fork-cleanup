@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 func TestForceAndSkipConfirmationAreExclusive(t *testing.T) {
@@ -44,9 +46,9 @@ func TestArgumentsAreRejected(t *testing.T) {
 	f := oneFork()
 	cmd := newRootCmd()
 	cmd.SetArgs([]string{"--force", "me/a"})
-	real := ghExec
-	t.Cleanup(func() { ghExec = real })
-	ghExec = f.exec(t)
+	real := github.Exec
+	t.Cleanup(func() { github.Exec = real })
+	github.Exec = f.exec(t)
 	cmd.SetIn(strings.NewReader("1\n"))
 	if err := cmd.ExecuteContext(context.Background()); err == nil || len(f.deleted) != 0 {
 		t.Errorf("err %v, deleted %v: want an error and nothing deleted", err, f.deleted)

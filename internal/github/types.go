@@ -1,4 +1,4 @@
-package cleanup
+package github
 
 // Owner is the account that owns a repository.
 type Owner struct {
@@ -25,8 +25,8 @@ type Repo struct {
 	DefaultBranchRef Branch `json:"defaultBranchRef"`
 }
 
-// PullRequestInfo is a pull request authored by the viewer.
-type PullRequestInfo struct {
+// PullRequest is a pull request authored by the viewer.
+type PullRequest struct {
 	HeadRepository struct {
 		NameWithOwner string `json:"nameWithOwner"`
 	} `json:"headRepository"`
@@ -36,8 +36,8 @@ type PullRequestInfo struct {
 	URL    string `json:"url"`
 }
 
-// CommitComparison is how far a fork's default branch is from its parent's.
-type CommitComparison struct {
+// Comparison is how far a fork's default branch is from its parent's.
+type Comparison struct {
 	AheadBy  int `json:"ahead_by"`
 	BehindBy int `json:"behind_by"`
 }

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 func TestDeletionNamesRepository(t *testing.T) {
@@ -48,9 +50,9 @@ func TestInterruptedDeletionIsReported(t *testing.T) {
 
 			f := oneFork()
 			fake := f.exec(t)
-			real := ghExec
-			t.Cleanup(func() { ghExec = real })
-			ghExec = func(c context.Context, args ...string) (bytes.Buffer, bytes.Buffer, error) {
+			real := github.Exec
+			t.Cleanup(func() { github.Exec = real })
+			github.Exec = func(c context.Context, args ...string) (bytes.Buffer, bytes.Buffer, error) {
 				if args[0] == "repo" {
 					cancel()
 				}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
 )
 
@@ -50,9 +51,8 @@ func deleteAll(ctx context.Context, input *scanner, repos []string) (deleted, fa
 // printed and does not stop the run.
 func deleteRepo(ctx context.Context, repo string) bool {
 	color.New(color.FgRed).Printf("🗑️  Deleting %s...\n", repo)
-	_, stderr, err := ghExec(ctx, "repo", "delete", repo, "--yes")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error deleting %s: %v %s\n", repo, err, stderr.String())
+	if err := github.Delete(ctx, repo); err != nil {
+		fmt.Fprintf(os.Stderr, "Error deleting %s: %v\n", repo, err)
 		return false
 	}
 	color.New(color.FgGreen).Printf("✅ Successfully deleted %s.\n", repo)

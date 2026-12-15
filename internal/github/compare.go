@@ -1,4 +1,4 @@
-package cleanup
+package github
 
 import (
 	"context"
@@ -10,7 +10,8 @@ import (
 	"strings"
 )
 
-func getCommitComparison(ctx context.Context, fork Repo) (*CommitComparison, error) {
+// Compare reports how far the default branch of fork is from its parent's.
+func Compare(ctx context.Context, fork Repo) (*Comparison, error) {
 	if fork.Parent.NameWithOwner == "" || fork.Parent.DefaultBranchRef.Name == "" || fork.DefaultBranchRef.Name == "" {
 		return nil, fmt.Errorf("missing required repository information")
 	}
@@ -19,14 +20,14 @@ func getCommitComparison(ctx context.Context, fork Repo) (*CommitComparison, err
 }
 
 // compareWithParent compares a branch of the fork against a branch of its parent.
-func compareWithParent(ctx context.Context, fork Repo, base, head string) (*CommitComparison, error) {
+func compareWithParent(ctx context.Context, fork Repo, base, head string) (*Comparison, error) {
 	// With the same owner on both sides, "owner:branch" names the parent's own
 	// branch and would always report nothing ahead.
 	if owner, _, _ := strings.Cut(fork.Parent.NameWithOwner, "/"); strings.EqualFold(owner, fork.Owner.Login) {
 		return nil, errors.New("cannot compare a fork with a parent owned by the same account")
 	}
 
-	var comparison CommitComparison
+	var comparison Comparison
 	if err := ghJSON(ctx, &comparison, "api", fmt.Sprintf("repos/%s/compare/%s...%s:%s",
 		fork.Parent.NameWithOwner,
 		escapeBranch(base),
@@ -50,7 +51,7 @@ func escapeBranch(name string) string {
 
 // getBranches returns the head commit of every branch of repo, by branch name.
 func getBranches(ctx context.Context, repo string) (map[string]string, error) {
-	stdout, stderr, err := ghExec(ctx, "api", "--paginate", "repos/"+repo+"/branches?per_page=100",
+	stdout, stderr, err := Exec(ctx, "api", "--paginate", "repos/"+repo+"/branches?per_page=100",
 		"--jq", `.[] | "\(.name) \(.commit.sha)"`)
 	if err != nil {
 		return nil, fmt.Errorf("error listing branches of %s: %w\nOutput: %s", repo, err, stderr.String())
@@ -65,9 +66,15 @@ func getBranches(ctx context.Context, repo string) (map[string]string, error) {
 	return branches, nil
 }
 
-// unpushedBranches describes the branches of fork, not only the default one,
-// that have commits the parent does not have.
-func unpushedBranches(ctx context.Context, fork Repo) ([]string, error) {
+// AheadBranch is a branch of a fork with commits its parent does not have.
+type AheadBranch struct {
+	Name    string
+	AheadBy int
+}
+
+// UnpushedBranches returns the branches of fork, not only the default one, that
+// have commits the parent does not have.
+func UnpushedBranches(ctx context.Context, fork Repo) ([]AheadBranch, error) {
 	if fork.Parent.NameWithOwner == "" {
 		return nil, errors.New("parent repository is not available")
 	}
@@ -86,7 +93,7 @@ func unpushedBranches(ctx context.Context, fork Repo) ([]string, error) {
 		inParent[sha] = true
 	}
 
-	var unpushed []string
+	var unpushed []AheadBranch
 	for _, name := range slices.Sorted(maps.Keys(branches)) {
 		if inParent[branches[name]] {
 			continue
@@ -100,21 +107,8 @@ func unpushedBranches(ctx context.Context, fork Repo) ([]string, error) {
 			return nil, fmt.Errorf("branch %s: %w", name, err)
 		}
 		if comparison.AheadBy > 0 {
-			unpushed = append(unpushed, fmt.Sprintf("branch %s is %d commit(s) ahead", name, comparison.AheadBy))
+			unpushed = append(unpushed, AheadBranch{Name: name, AheadBy: comparison.AheadBy})
 		}
 	}
 	return unpushed, nil
-}
-
-// reasonsToKeep lists what could be lost by deleting fork.
-func reasonsToKeep(ctx context.Context, fork Repo, openPRs []PullRequestInfo) []string {
-	var reasons []string
-	if len(openPRs) > 0 {
-		reasons = append(reasons, fmt.Sprintf("%d open pull request(s)", len(openPRs)))
-	}
-	unpushed, err := unpushedBranches(ctx, fork)
-	if err != nil {
-		return append(reasons, fmt.Sprintf("could not check for unpushed commits: %v", err))
-	}
-	return append(reasons, unpushed...)
 }
