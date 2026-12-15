@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 // showFork prints a fork with its position in the list and returns its open

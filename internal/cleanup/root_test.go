@@ -46,8 +46,8 @@ func TestArgumentsAreRejected(t *testing.T) {
 	f := oneFork()
 	cmd := newRootCmd()
 	cmd.SetArgs([]string{"--force", "me/a"})
-	real := github.Exec
-	t.Cleanup(func() { github.Exec = real })
+	original := github.Exec
+	t.Cleanup(func() { github.Exec = original })
 	github.Exec = f.exec(t)
 	cmd.SetIn(strings.NewReader("1\n"))
 	if err := cmd.ExecuteContext(context.Background()); err == nil || len(f.deleted) != 0 {
@@ -66,14 +66,18 @@ func TestProgressQuitAndSummary(t *testing.T) {
 		want  []string
 		shows []string
 	}{
-		{name: "progress and totals", input: "y\nn\n", want: []string{"me/a"},
-			shows: []string{"Repository (1/2): me/a", "Repository (2/2): me/b", "Deleted 1, skipped 1."}},
+		{
+			name: "progress and totals", input: "y\nn\n", want: []string{"me/a"},
+			shows: []string{"Repository (1/2): me/a", "Repository (2/2): me/b", "Deleted 1, skipped 1."},
+		},
 		{name: "quit at once", input: "q\ny\n", shows: []string{"Deleted 0, skipped 0, not reviewed 2."}},
 		{name: "quit after deleting", input: "y\nQ\n", want: []string{"me/a"}, shows: []string{"Deleted 1, skipped 0, not reviewed 1."}},
 		{name: "quit after open in browser", input: "o\nq\ny\n", shows: []string{"not reviewed 2."}},
 		{name: "quit at the second confirmation", prs: prPage("", openPR("me/a")), input: "y\nq\ny\n", shows: []string{"not reviewed 2."}},
-		{name: "failed deletion", input: "y\ny\n", fail: "repo delete me/a", want: []string{"me/b"},
-			shows: []string{"Deleted 1, skipped 0, failed 1."}},
+		{
+			name: "failed deletion", input: "y\ny\n", fail: "repo delete me/a", want: []string{"me/b"},
+			shows: []string{"Deleted 1, skipped 0, failed 1."},
+		},
 		{name: "force", input: "2\n", flags: []string{"force"}, want: []string{"me/a", "me/b"}, shows: []string{"Deleted 2, skipped 0."}},
 		{name: "force canceled", flags: []string{"force"}, shows: []string{"Deleted 0, skipped 2."}},
 	} {

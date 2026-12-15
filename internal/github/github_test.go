@@ -13,8 +13,8 @@ import (
 func fake(t *testing.T, respond func(call string) (string, error)) *[]string {
 	t.Helper()
 	var calls []string
-	real := Exec
-	t.Cleanup(func() { Exec = real })
+	original := Exec
+	t.Cleanup(func() { Exec = original })
 	Exec = func(_ context.Context, args ...string) (stdout, stderr bytes.Buffer, err error) {
 		call := strings.Join(args, " ")
 		calls = append(calls, call)

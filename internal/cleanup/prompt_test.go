@@ -46,8 +46,8 @@ func TestDeletionPrompts(t *testing.T) {
 
 func TestOpenInBrowserAsksAgain(t *testing.T) {
 	var opened []string
-	real := openURL
-	t.Cleanup(func() { openURL = real })
+	original := openURL
+	t.Cleanup(func() { openURL = original })
 	openURL = func(url string) error {
 		opened = append(opened, url)
 		return nil
@@ -83,8 +83,8 @@ func TestInputFailureDeletesNothing(t *testing.T) {
 }
 
 func TestBrowserFailureStillAsks(t *testing.T) {
-	real := openURL
-	t.Cleanup(func() { openURL = real })
+	original := openURL
+	t.Cleanup(func() { openURL = original })
 	openURL = func(string) error { return errors.New("no browser") }
 
 	f := oneFork()

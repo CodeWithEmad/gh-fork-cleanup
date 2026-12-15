@@ -9,7 +9,7 @@ import (
 
 func TestReadStopsWhenCanceled(t *testing.T) {
 	r, w := io.Pipe()
-	defer w.Close() // lets the pending scan finish
+	t.Cleanup(func() { _ = w.Close() }) // lets the pending scan finish
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := newScanner(r).Read(ctx); !errors.Is(err, context.Canceled) {

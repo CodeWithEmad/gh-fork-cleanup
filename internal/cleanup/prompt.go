@@ -7,10 +7,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	cliBrowser "github.com/cli/browser"
 	"github.com/cli/go-gh/v2/pkg/browser"
 	"github.com/fatih/color"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 // openURL opens a web page. Tests replace it with a fake.

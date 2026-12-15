@@ -50,8 +50,8 @@ func TestInterruptedDeletionIsReported(t *testing.T) {
 
 			f := oneFork()
 			fake := f.exec(t)
-			real := github.Exec
-			t.Cleanup(func() { github.Exec = real })
+			original := github.Exec
+			t.Cleanup(func() { github.Exec = original })
 			github.Exec = func(c context.Context, args ...string) (bytes.Buffer, bytes.Buffer, error) {
 				if args[0] == "repo" {
 					cancel()

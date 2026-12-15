@@ -85,6 +85,13 @@ Options:
     go test ./...
     ```
 
+5. Lint and format with [golangci-lint](https://golangci-lint.run/docs/welcome/install/). CI runs the same checks on every pull request
+
+    ```bash
+    golangci-lint fmt
+    golangci-lint run
+    ```
+
 The entry point is `main.go`. [`internal/github`](internal/github) talks to GitHub, and
 [`internal/cleanup`](internal/cleanup) holds the command, prompts and output.
 

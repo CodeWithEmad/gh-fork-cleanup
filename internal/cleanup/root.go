@@ -5,9 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 func newRootCmd() *cobra.Command {

@@ -6,8 +6,9 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 // deleteAll lists repos and deletes them once the user types how many there are.

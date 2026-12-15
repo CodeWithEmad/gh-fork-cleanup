@@ -20,8 +20,8 @@ func Run(ctx context.Context) int {
 	defer cancel()
 
 	// These make gh color its JSON output, which then cannot be parsed
-	os.Unsetenv("CLICOLOR_FORCE")
-	os.Unsetenv("GH_FORCE_TTY")
+	_ = os.Unsetenv("CLICOLOR_FORCE")
+	_ = os.Unsetenv("GH_FORCE_TTY")
 
 	err := newRootCmd().ExecuteContext(ctx)
 	if err != nil {

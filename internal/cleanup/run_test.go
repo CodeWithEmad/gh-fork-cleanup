@@ -15,7 +15,7 @@ func TestExitCodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer devNull.Close()
+	t.Cleanup(func() { _ = devNull.Close() })
 	github.Exec, os.Stdout, os.Stderr = (&fakeGitHub{fail: "api"}).exec(t), devNull, devNull
 
 	canceled, cancel := context.WithCancel(context.Background())

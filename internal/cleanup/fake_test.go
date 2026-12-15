@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/fatih/color"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 func fork(name, permission string) string {

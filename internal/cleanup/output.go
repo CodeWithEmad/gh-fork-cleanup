@@ -6,9 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 	"github.com/cli/go-gh/v2/pkg/term"
 	"github.com/fatih/color"
+
+	"github.com/CodeWithEmad/gh-fork-cleanup/internal/github"
 )
 
 // isTerminal reports whether output goes to a terminal. Tests replace it.
