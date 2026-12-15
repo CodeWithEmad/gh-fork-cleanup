@@ -1,0 +1,48 @@
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  settings:
+    errcheck:
+      # Colored terminal output; fmt.Print* is exempt by default for the same reason
+      exclude-functions:
+        - (*github.com/fatih/color.Color).Print
+        - (*github.com/fatih/color.Color).Printf
+        - (*github.com/fatih/color.Color).Println
+    gosec:
+      excludes:
+        - G104 # unhandled errors: errcheck already covers this
+  exclusions:
+    rules:
+      # Tests write fake scripts and read files they created
+      - path: _test\.go
+        linters:
+          - gosec
+  enable:
+    - copyloopvar
+    - errorlint
+    - errname
+    - gocritic
+    - gosec
+    - misspell
+    - modernize
+    - noctx
+    - perfsprint
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/CodeWithEmad/gh-fork-cleanup
+
+issues:
+  # Report everything, not only the first few of each kind
+  max-issues-per-linter: 0
+  max-same-issues: 0
